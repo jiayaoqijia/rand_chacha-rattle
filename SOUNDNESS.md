@@ -20,6 +20,11 @@ and the definitions in [`rand_chacha/specs`](rand_chacha/specs) and [`chacha20/s
 seed with eight steps of PCG32, as `rand_core` 0.10.1 does. `set_word_pos` goes to its argument modulo 2^68,
 `get_word_pos` gives the place, and `set_stream` changes the stream and keeps the place.
 
+**The traits of `rand_core` say the same.** `TryRng`'s three methods give the same words as `next_u32`, `next_u64` and
+`fill_bytes`, and never fail, so `Rng`, `SeedableRng::from_rng` and the other methods of the traits have exact
+contracts too. A clone is the same generator, and `==` compares the seed, the stream and the place, as the crate does.
+`Debug` shows nothing of the state, and isn't proved.
+
 **Nothing panics, and every call ends.**
 
 **Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the ones in

@@ -24,6 +24,27 @@ fn place(random: &mut Random) -> u128 {
     }
 }
 
+// Through the traits, as generic code calls them
+fn word_of<R: Rng>(rng: &mut R) -> u32 {
+    rng.next_u32()
+}
+
+fn fill_of<R: Rng>(rng: &mut R, out: &mut [u8]) {
+    rng.fill_bytes(out)
+}
+
+// A length for `fill_bytes`: a few bytes, up to a few blocks, or up to six buffers
+fn length(random: &mut Random) -> u64 {
+    let pick = random.next() % 3;
+    if pick == 0 {
+        random.next() % 9
+    } else if pick == 1 {
+        random.next() % 700
+    } else {
+        random.next() % 3000
+    }
+}
+
 // The calls of one line, on one generator. Every result goes into the digest.
 macro_rules! run {
     ($rng:ty, $from:expr, $script:expr, $steps:expr) => {{
@@ -39,13 +60,13 @@ macro_rules! run {
             <$rng>::seed_from_u64(random.next())
         };
         for _ in 0..$steps {
-            let pick = random.next() % 16;
+            let pick = random.next() % 20;
             if pick < 5 {
                 digest.number(rng.next_u32() as u64);
             } else if pick < 8 {
                 digest.number(rng.next_u64());
             } else if pick < 11 {
-                let len = if random.next() % 2 == 0 { random.next() % 9 } else { random.next() % 700 };
+                let len = length(&mut random);
                 let mut buffer: Vec<u8> = Vec::new();
                 for _ in 0..len {
                     buffer.push(0xa5);
@@ -65,6 +86,24 @@ macro_rules! run {
             } else if pick == 14 {
                 digest.number(rng.get_stream());
                 digest.bytes(&rng.get_seed());
+            } else if pick == 16 {
+                digest.number(word_of(&mut rng) as u64);
+            } else if pick == 17 {
+                let len = length(&mut random);
+                let mut buffer: Vec<u8> = Vec::new();
+                for _ in 0..len {
+                    buffer.push(0x5a);
+                }
+                fill_of(&mut rng, buffer.as_mut_slice());
+                digest.bytes(&buffer);
+            } else if pick == 18 {
+                let mut other = <$rng>::from_rng(&mut rng);
+                digest.number(other.next_u64());
+            } else if pick == 19 {
+                let mut copy = rng.clone();
+                digest.number((copy == rng) as u64);
+                copy.next_u32();
+                digest.number((copy == rng) as u64);
             } else {
                 // Up to 300 words at once, to cross the end of what is buffered
                 for _ in 0..random.next() % 300 {

@@ -19,7 +19,10 @@ from Rattle.rand_chacha.crate.needs use
     rng-impl-ChaChaRng-R-seed_from_u64-returns-goal
 from Rattle.rand_chacha.crate.proofs.Words use
     advance-advance, get_or-of-some, length-word_bytes, set-front, snoc-move, write4
-from Rattle.rand_chacha.specs use advance, new, next_word, pcg_after, pcg_bytes, pcg_step, pcg_words, word_bytes
+from Rattle.chacha20.specs.Lemmas use put-after
+from Rattle.chacha20.specs.Wide use blocks_bytes, wide_bytes
+from Rattle.rand_chacha.crate.proofs.Blocks use word_bytes-blocks, word_bytes-split
+from Rattle.rand_chacha.specs use Rng, advance, new, period, next_word, pcg_after, pcg_bytes, pcg_step, pcg_words, word_bytes
 from RattleGenerated.Prelude use inl, inr, refl
 from RattleLanguage.Target use address_space
 from native.List use
@@ -79,7 +82,8 @@ pub rng-impl-ChaChaRng-R-fill_bytes-loop-i-init {𝓁} : rng-impl-ChaChaRng-R-fi
 unfolding word_bytes
 rng-impl-ChaChaRng-R-fill_bytes-loop-i-init generics known =
     let len = known.len-len.ensures.value in
-    (len, known.full.is, omega, sym len, refl, refl)
+    let held = known.invariant_of-self in
+    (len, known.full.is, omega, sym len, refl, refl, held.aligned, held.index_fits, held.buffered)
 
 pub rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved {𝓁}
     : rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved-goal {𝓁}
@@ -89,28 +93,76 @@ rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved generics known =
     let r = known.args.self.old in
     let d = known.args.dest.old in
     let held = known.loop-i.invariant in
+    let a = known.after-if-index-eq128 in
+    let l = known.loop-i in
     let inside : i < known.full.result = known.loop-i-test.is in
-    let next : (i + 1) % address_space known.target ≡ suc i =
-      ap (λ width. (i + 1) % width) known.wide_words.address_space
-      ∙ omega only (inside, known.full.range, known.wide_words.address_space) in
-    let word : known.next_u32.result ≡ next_word (advance r i) =
-      known.next_u32.ensures.value ∙ ap next_word held.4 in
-    let bytes : known.chunk_at_mut.result.new ≡ little_endian 4 (next_word (advance r i)) =
-      known.end-value ∙ known.to_le_bytes-bytes.ensures.value ∙ ap (little_endian 4) word in
-    let four : length known.chunk_at_mut.result.new ≡ 4 = ap length bytes in
-    let self : known.borrow-next_u32.new ≡ advance r (suc i) =
-      let zero_more : i + 0 ≡ i = omega in
-      known.next_u32.ensures.next ∙ ap (λ x. advance x 1) held.4 ∙ advance-advance r i 0
-      ∙ ap (λ n. advance r (suc n)) zero_more in
-    let dest : known.borrow-chunk_at_mut.new ≡ word_bytes r (suc i) ++ drop (4 * suc i) d =
-      known.chunk_at_mut.ensures.after four
-      ∙ (λ k. take (4 * i) (held.5 k) ++ bytes k ++ drop (4 * i + 4) (held.5 k))
-      ∙ write4 (word_bytes r i) (drop (4 * i) d) (little_endian 4 (next_word (advance r i))) (4 * i)
-          (length-word_bytes r i)
-      ∙ ap (λ l. word_bytes r (suc i) ++ l) (drop-drop 4 (4 * i) d ∙ ap (λ n. drop n d) (omega)) in
-    (held.0, held.1, omega (next, inside), known.borrow-chunk_at_mut.length ∙ held.3,
-     self ∙ ap (advance r) (sym next),
-     dest ∙ (λ k. word_bytes r (sym next k) ++ drop (4 * sym next k) d))
+    let m : Rng = record {
+      doubles = l.self-doubles; seed = l.self-seed; stream = l.self-stream;
+      position = (16 * l.self-base + l.self-index) % period;
+    } in
+    let at_m : advance r i ≡ m = sym held.4 ∙ l.self-is_built in
+    elim a.branch [
+      | inl way ↦
+        let added = way.wrapping_add-base in
+        let base = added.result in
+        let full_index : l.self-index ≡ 128 = way.if-index-eq128.is in
+        let wrapped : base ≡ (l.self-base + 8) % 2 ^ 64 = omega (added.ensures.low_bits, added.range) in
+        let aligned : base % 8 ≡ 0 = omega (wrapped, held.6) in
+        let start : m.position ≡ 16 * base = omega (wrapped, full_index) in
+        let e : i + 128 ≡ a.i = sym (way.i-is ∙ way.i.is) in
+        let s128 : suc (i + 127) ≡ a.i = omega e in
+        let moved : a.self ≡ advance (advance r i) 128 =
+          let place : (16 * base + l.self-index) % period ≡ (m.position + 128) % period = omega (wrapped, full_index) in
+          way.self-is ∙ (λ k. record m { position = place k }) ∙ ap (λ x. advance x 128) (sym at_m) in
+        let blocks : word_bytes (advance r i) 128
+            ≡ blocks_bytes (λ k. wide_bytes l.self-doubles l.self-seed l.self-stream (base + k)) 8 =
+          ap (λ x. word_bytes x 128) at_m ∙ word_bytes-blocks m base 8 start (omega (aligned, added.range)) in
+        let words : word_bytes r i ++ blocks_bytes (λ k. wide_bytes l.self-doubles l.self-seed l.self-stream (base + k)) 8
+            ≡ word_bytes r a.i =
+          ap (λ x. word_bytes r i ++ x) (sym blocks) ∙ sym (word_bytes-split r i 128) ∙ ap (word_bytes r) e in
+        let rest : drop 512 (drop (4 * i) d) ≡ drop (4 * a.i) d = drop-drop 512 (4 * i) d ∙ ap (λ n. drop n d) (omega e) in
+        let dest : a.dest ≡ word_bytes r a.i ++ drop (4 * a.i) d =
+          way.dest-is ∙ way.write.ensures.value
+          ∙ (λ k. take (4 * i) (held.5 k)
+              ++ blocks_bytes (λ j. wide_bytes l.self-doubles l.self-seed l.self-stream (base + j)) 8
+              ++ drop (4 * i + 512) (held.5 k))
+          ∙ put-after (word_bytes r i) (drop (4 * i) d)
+              (blocks_bytes (λ j. wide_bytes l.self-doubles l.self-seed l.self-stream (base + j)) 8) (4 * i) 512
+              (length-word_bytes r i)
+          ∙ (λ k. words k ++ rest k) in
+        (held.0, held.1, omega (e, way.if-full-ge128.is), ap length way.dest-is ∙ way.borrow-write.length ∙ held.3,
+         moved ∙ advance-advance r i 127 ∙ ap (advance r) s128,
+         dest,
+         ap (λ b. b % 8) way.self-base-is ∙ aligned,
+         omega (way.self-index-is, full_index),
+         λ below. absurd (omega (below, way.self-index-is, full_index)))
+      | inr way ↦
+        let e : suc i ≡ a.i = let one : suc i ≡ i + 1 = omega in one ∙ sym (way.i-is ∙ way.i.is) in
+        let word : way.next_u32.result ≡ next_word (advance r i) =
+          way.next_u32.ensures.value ∙ ap next_word held.4 in
+        let bytes : way.chunk_at_mut.result.new ≡ little_endian 4 (next_word (advance r i)) =
+          way.end-value ∙ way.to_le_bytes-bytes.ensures.value ∙ ap (little_endian 4) word in
+        let four : length way.chunk_at_mut.result.new ≡ 4 = ap length bytes in
+        let self : way.borrow-next_u32.new ≡ advance r (suc i) =
+          let zero_more : i + 0 ≡ i = omega in
+          way.next_u32.ensures.next ∙ ap (λ x. advance x 1) held.4 ∙ advance-advance r i 0
+          ∙ ap (λ n. advance r (suc n)) zero_more in
+        let dest : way.borrow-chunk_at_mut.new ≡ word_bytes r (suc i) ++ drop (4 * suc i) d =
+          way.chunk_at_mut.ensures.after four
+          ∙ (λ k. take (4 * i) (held.5 k) ++ bytes k ++ drop (4 * i + 4) (held.5 k))
+          ∙ write4 (word_bytes r i) (drop (4 * i) d) (little_endian 4 (next_word (advance r i))) (4 * i)
+              (length-word_bytes r i)
+          ∙ ap (λ x. word_bytes r (suc i) ++ x) (drop-drop 4 (4 * i) d ∙ ap (λ n. drop n d) (omega)) in
+        let kept = way.invariant_of-self-2 in
+        (held.0, held.1, omega (e, inside), ap length way.dest-is ∙ way.borrow-chunk_at_mut.length ∙ held.3,
+         way.self-is ∙ self ∙ ap (advance r) e,
+         way.dest-is ∙ dest ∙ (λ k. word_bytes r (e k) ++ drop (4 * e k) d),
+         ap (λ b. b % 8) way.self-base-is ∙ kept.aligned,
+         omega (way.self-index-is, kept.index_fits),
+         λ below.
+           rw (way.self-doubles-is, way.self-seed-is, way.self-stream-is, way.self-base-is, way.self-buffer-is)
+             (kept.buffered (omega (below, way.self-index-is))))
+    ]
 
 pub rng-impl-ChaChaRng-R-fill_bytes-loop-j-init {𝓁} : rng-impl-ChaChaRng-R-fill_bytes-loop-j-init-goal {𝓁}
 rng-impl-ChaChaRng-R-fill_bytes-loop-j-init generics known =

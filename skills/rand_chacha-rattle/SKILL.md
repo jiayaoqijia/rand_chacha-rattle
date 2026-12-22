@@ -28,7 +28,7 @@ Rattle builds on x86-64 Linux only. On another system, work in a Linux machine t
    ```
 
 3. Add `"@rand_chacha_rattle//rand_chacha"` to the `deps` of the target in `BUILD.bazel`, beside
-   `"@rattle//library/std"`.
+   `"@rattle//library/std"`. Add `"@rand_chacha_rattle//rand_core"` too if the code names the traits.
 
 [`example`](../../example) is a whole program with a contract and its proof. Copy from it, since every build of the
 library checks it.
@@ -57,8 +57,11 @@ rng.set_word_pos(1000);                              // modulo 2^68
 let at: u128 = rng.get_word_pos();
 ```
 
-- The methods belong to the types, so no trait has to be imported, and `rand_core` isn't needed.
-- There is no `Clone` or `==` yet: compare `get_seed`, `get_stream` and `get_word_pos`.
+- The methods also belong to the types, so no trait has to be imported for these calls.
+- The generators implement `rand_core`'s `TryRng` (and so `Rng`), `TryCryptoRng` (and so `CryptoRng`) and
+  `SeedableRng<32>`, from the package `rand_core` of this repository. A function that takes `R: Rng` takes them, and
+  `ChaCha20Rng::from_rng(&mut other)` makes one from 32 bytes of another generator.
+- `clone` gives the same generator, and `==` compares the seed, the stream and the place.
 
 ## Prove with it
 
@@ -86,9 +89,15 @@ rounds), `seed`, `stream` and `position`, the place of the next word, below `per
 | `rng.set_word_pos(w)`, `rng.set_stream(s)` | `rng.new ≡ seek rng.old w`, `rng.new ≡ with_stream rng.old s` |
 | `rng.get_word_pos()`, `get_stream`, `get_seed` | `result ≡ rng.now.position`, `.stream`, `.seed` |
 
-`Rattle.rand_chacha.crate.proofs.Words` has laws such as `advance-advance` and `length-word_bytes`.
+Through the traits, `R-TryRng.gives_u32 before value after` is
+`(value ≡ next_word before) × (after ≡ advance before 1)`, and `gives_u64` and `gives_bytes` say the same as the rows
+above. `SeedableRng<32>`'s `seeded seed made` is `made ≡ new doubles seed`. `clone` gives `result ≡ self.now`, and `==`
+is `same`, which compares `stream`, `position` and `seed`.
+
+`Rattle.rand_chacha.crate.proofs.Words` has laws such as `advance-advance` and `length-word_bytes`, and
+`Rattle.rand_chacha.crate.proofs.Blocks` has `word_bytes-split`.
 [`example/src/main.rt`](../../example/src/main.rt) proves that a generator gives the same number again after
-`set_word_pos(0)`, and the default tactic does it alone.
+`set_word_pos(0)`, and that a clone gives the same number. The default tactic does both alone.
 
 ## Check your work
 

@@ -5,6 +5,7 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "//chacha20",
+        "//rand_core",
         "@rattle//library/std",
     ],
 )

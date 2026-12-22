@@ -16,6 +16,14 @@ Copyright the Developers of the Rand project and The Rust Project Developers, un
 
 `tests/oracle` and `bench/rust` depend on the crate, and `cargo` downloads it. No copy of it is in this repository.
 
+## rand_core-rattle
+
+The package [`rand_core`](rand_core) is a copy of the one in
+[rand_core-rattle](https://github.com/jiayaoqijia/rand_core-rattle) at commit `74a3f5b`, with its proofs, unchanged, as
+[rand_pcg-rattle](https://github.com/jiayaoqijia/rand_pcg-rattle) also has it. That repository is under the same
+license and has the same authors. It is a port of the Rust crate `rand_core` 0.10.1, whose notices are in
+[`licenses/rand_core`](licenses/rand_core). `rand_chacha/src/rng.rt` implements its traits.
+
 ## chacha20-rattle
 
 The package `chacha20`, with its definitions and proofs, is copied from
@@ -25,8 +33,10 @@ commit `288cc4b`, which is under the GPL-3.0 too. Its interface follows the Rust
 follows the idea of [sidewinder](https://github.com/oddurs/sidewinder/tree/072f36b712726cc71ec07649cce7b59151d3a535)
 ([MIT](licenses/sidewinder/LICENSE)), as its own THIRD_PARTY.md says.
 
-New in that package here: `chacha20/src/wide.rt`, `chacha20/specs/Wide.antt` and `chacha20/proofs/Wide.antt`, and the
-lines in `src/lib.rt`, `specs/Lib.antt` and `proofs/Lib.antt` that name them. The rest is unchanged.
+New in that package here: `chacha20/src/wide.rt`, `chacha20/specs/Wide.antt`, `chacha20/proofs/Wide.antt` and
+`chacha20/proofs/Writes.antt`, the functions `put_row` in `src/xor.rt` and `write_blocks` in `src/eight.rt`, the last
+four lemmas of `specs/Lemmas.antt`, and the lines in `src/lib.rt`, `specs/Lib.antt`, `proofs/Lib.antt` and
+`proofs/Invariants.antt` that name them. The rest is unchanged.
 
 ## The definitions
 

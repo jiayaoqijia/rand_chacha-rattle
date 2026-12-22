@@ -10,6 +10,7 @@ mod cases;
 /// What `cases.rs` uses, over the proved library.
 mod api {
     pub use rand_chacha::{ChaCha8Rng, ChaCha12Rng, ChaCha20Rng};
+    pub use rand_core::{Rng, SeedableRng};
 }
 
 // The number at `from`, and where the next one starts.

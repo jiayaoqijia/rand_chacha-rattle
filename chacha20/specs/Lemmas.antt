@@ -3,10 +3,12 @@
 
 -- Laws for proofs about programs that use the cipher.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌+◌, ◌<◌
-from Rattle.chacha20.specs.ChaCha use Words, encrypt, key_byte
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.chacha20.specs.ChaCha use Words, encrypt, key_byte, serialize
+from Rattle.chacha20.specs.Wide use blocks_bytes
 from native.Bits use bit_xor_cancel_right
-from native.List use get_or, length
+from native.List use drop, drop-append, drop_of_length-le, get_or, length, length-append, take, take-append_of_le,
+    take_of_length-le
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
@@ -49,3 +51,39 @@ pub length-encrypt : (doubles : ℕ) (from : Words) (position : ℕ) (xs : List 
 unfolding encrypt
 length-encrypt doubles from position [] = refl
 length-encrypt doubles from position (x ∷ xs) = ap suc (length-encrypt doubles from (suc position) xs)
+
+-- ---- Bytes written over a list, and blocks one after the other
+
+-- Bytes written right after the first `n` of a list
+pub put-after : (front rest c : List ℕ) (n m : ℕ)
+    → length front ≡ n
+    → take n (front ++ rest) ++ c ++ drop (n + m) (front ++ rest) ≡ front ++ c ++ drop m rest
+put-after front rest c n m e =
+    let kept : take n (front ++ rest) ≡ front =
+      take-append_of_le n front rest omega ∙ take_of_length-le front {i = n} omega in
+    let skip : n + m - length front ≡ m = omega in
+    let left : drop (n + m) (front ++ rest) ≡ drop m rest =
+      drop-append (n + m) front rest
+      ∙ (λ i. drop_of_length-le front {i = n + m} omega i ++ drop (skip i) rest) in
+    λ i. kept i ++ c ++ left i
+
+-- Blocks that are the same give the same bytes.
+pub blocks_bytes-same : (f g : ℕ → List ℕ) (n : ℕ)
+    → ((k : ℕ) → k < n → f k ≡ g k)
+    → blocks_bytes f n ≡ blocks_bytes g n
+unfolding blocks_bytes
+blocks_bytes-same f g zero _ = refl
+blocks_bytes-same f g (suc n) same =
+    λ i. blocks_bytes-same f g n (λ k below. same k omega) i ++ same n omega i
+
+pub length-serialize : (s : Words) → length (serialize s) ≡ 64
+unfolding serialize
+length-serialize s = refl
+
+pub length-blocks_bytes : (f : ℕ → List ℕ) (n : ℕ)
+    → ((k : ℕ) → length (f k) ≡ 64)
+    → length (blocks_bytes f n) ≡ 64 * n
+unfolding blocks_bytes
+length-blocks_bytes f zero _ = refl
+length-blocks_bytes f (suc n) each =
+    length-append (blocks_bytes f n) (f n) ∙ omega (length-blocks_bytes f n each, each n)

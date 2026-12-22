@@ -5,6 +5,7 @@ rattle_binary(
     deps = [
         "@rattle//library/std",
         "//rand_chacha",
+        "//rand_core",
     ],
     o3 = True,
 )

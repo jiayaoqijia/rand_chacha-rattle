@@ -7,6 +7,7 @@
 #![targets("x86_64-linux")]
 
 use rand_chacha::{ChaCha8Rng, ChaCha12Rng, ChaCha20Rng};
+use rand_core::Rng;
 
 /// Draws a number, goes back to the start and draws again. The contract says that both are the same, whatever seed.
 #[total]
@@ -18,6 +19,22 @@ pub fn replay(seed: [u8; 32]) -> bool
     rng.set_word_pos(0);
     let again = rng.next_u64();
     first == again
+}
+
+/// A clone gives the same numbers as the generator that it was made from.
+#[total]
+pub fn twins(seed: [u8; 32]) -> bool
+    ensures { result ≡ true }
+{
+    let mut rng = ChaCha12Rng::from_seed(seed);
+    rng.set_stream(3);
+    let mut copy = rng.clone();
+    rng.next_u64() == copy.next_u64()
+}
+
+/// A die, for any generator of `rand_core`
+fn roll<R: Rng>(rng: &mut R) -> u32 {
+    rng.next_u32() % 6 + 1
 }
 
 #[unconfined]
@@ -33,7 +50,7 @@ fn print_words(name: &str, words: &[u32]) {
 #[unconfined]
 fn readme() {
     let mut rng = ChaCha20Rng::seed_from_u64(42); // for tests: a real seed has 32 random bytes
-    let dice = rng.next_u32() % 6 + 1;
+    let dice = roll(&mut rng);
     let mut bytes = [0u8; 10];
     rng.fill_bytes(&mut bytes);
 
@@ -82,5 +99,5 @@ fn main() {
     assert!(rng.next_u64() == start);
     let mut twelve = ChaCha12Rng::from_seed([1; 32]);
     println!("ChaCha8 and ChaCha12 differ: {}", twelve.next_u64() != start);
-    println!("replay: {}", replay([3; 32]));
+    println!("replay: {}, twins: {}", replay([3; 32]), twins([3; 32]));
 }

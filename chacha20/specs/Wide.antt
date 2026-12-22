@@ -5,9 +5,10 @@
 -- Bernstein's first description of ChaCha and in the Rust crate `rand_chacha`. The block function is the RFC's.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌^◌
-from Rattle.chacha20.specs.ChaCha use Sixteen, Words, block_words, start
+from Prim.Native.Nat use suc, zero
+from Rattle.chacha20.specs.ChaCha use Sixteen, Words, block_words, serialize, start
 from native.List use replicate
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 
 -- The first state of a key and a stream, with `high` as the upper word of the counter. Block `count` puts the lower
 -- word in word 12.
@@ -25,3 +26,13 @@ words_of s =
 abbrev pub wide_block : (doubles : ℕ) (key : List ℕ) (stream count : ℕ) → List ℕ
 wide_block doubles key stream count =
     words_of (block_words doubles (wide_from key stream (count / 2 ^ 32)) (count % 2 ^ 32))
+
+-- The bytes of block `count`
+abbrev pub wide_bytes : (doubles : ℕ) (key : List ℕ) (stream count : ℕ) → List ℕ
+wide_bytes doubles key stream count =
+    serialize (block_words doubles (wide_from key stream (count / 2 ^ 32)) (count % 2 ^ 32))
+
+-- The bytes of the first `count` of some blocks, one after the other
+unfoldable pub blocks_bytes : (block_at : ℕ → List ℕ) (count : ℕ) → List ℕ
+blocks_bytes _ zero = []
+blocks_bytes block_at (suc n) = blocks_bytes block_at n ++ block_at n

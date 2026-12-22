@@ -5,7 +5,7 @@
 
 use crate::state::State;
 use crate::vector::{plus, quarter_round};
-use crate::xor::xor_row;
+use crate::xor::{put_row, xor_row};
 use std::simd::u32x8;
 
 ghost { from native.List use get_elem? };
@@ -158,5 +158,24 @@ pub(crate) fn xor_blocks(data: &mut [u8], at: usize, count: usize, s: &State<u32
     for k in 0..count {
         xor_row(data, at + 64 * k, low[k]);
         xor_row(data, at + 64 * k + 32, high[k]);
+    }
+}
+
+/// Writes the bytes of the 8 blocks in `s` into `data`, from `at` on.
+#[inline(always)]
+pub(crate) fn write_blocks(data: &mut [u8], at: usize, s: &State<u32x8>)
+    requires { at + 512 ≤ length data.old }
+    ensures {
+        data.new
+        ≡ take at data.old
+          ++ specs.blocks_bytes (λ k. specs.serialize (specs.state_in specs.lane_of s.now k)) 8
+          ++ drop (at + 512) data.old
+    }
+{
+    let low = columns(s.w0, s.w1, s.w2, s.w3, s.w4, s.w5, s.w6, s.w7);
+    let high = columns(s.w8, s.w9, s.w10, s.w11, s.w12, s.w13, s.w14, s.w15);
+    for k in 0..8 {
+        put_row(data, at + 64 * k, low[k]);
+        put_row(data, at + 64 * k + 32, high[k]);
     }
 }

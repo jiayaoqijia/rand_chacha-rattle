@@ -3,7 +3,7 @@
 
 //! Eight blocks at once, with a block counter of 64 bits and a stream number, for `rand_chacha`.
 
-use crate::eight::eight_blocks;
+use crate::eight::{eight_blocks, write_blocks};
 use crate::state::start;
 use std::marker::Model;
 use std::simd::u32x8;
@@ -48,6 +48,26 @@ impl Wide {
                 s.w0, s.w1, s.w2, s.w3, s.w4, s.w5, s.w6, s.w7, s.w8, s.w9, s.w10, s.w11, s.w12, s.w13, s.w14, s.w15,
             ],
         }
+    }
+
+    /// Writes the same blocks as `new`, as bytes, into `dest` from `at` on: 512 bytes.
+    #[inline(always)]
+    pub fn write(dest: &mut [u8], at: usize, key: &[u8; 32], stream: u64, count: u64, doubles: usize)
+        requires blocks { count % 8 ≡ 0 }
+        requires room { at + 512 ≤ length dest.old }
+        ensures {
+            dest.new
+            ≡ take at dest.old
+              ++ specs.blocks_bytes (λ k. specs.wide_bytes doubles key.now stream (count + k)) 8
+              ++ drop (at + 512) dest.old
+        }
+    {
+        let mut from = start(key, &[0; 12]);
+        from.w13 = (count >> 32) as u32;
+        from.w14 = (stream % 0x1_0000_0000) as u32;
+        from.w15 = (stream >> 32) as u32;
+        let s = eight_blocks(&from, (count % 0x1_0000_0000) as u32, doubles);
+        write_blocks(dest, at, &s);
     }
 
     /// Word `at % 16` of block `at / 16`

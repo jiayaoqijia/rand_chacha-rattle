@@ -5,6 +5,8 @@
 
 use chacha20::{Rounds, Wide};
 use core::slice::chunk_at_mut;
+use rand_core::{Infallible, SeedableRng, TryCryptoRng, TryRng};
+use std::fmt;
 use std::marker::{Model, PhantomData};
 
 /// The multiplier and increment of PCG32, which `seed_from_u64` uses
@@ -122,9 +124,18 @@ impl<R: Rounds> ChaChaRng<R> {
     {
         let len = dest.len();
         let full = len / 4;
-        for i in 0..full {
-            let bytes = self.next_u32().to_le_bytes();
-            *chunk_at_mut::<u8, 4>(dest, 4 * i) = bytes;
+        let mut i = 0;
+        while i < full {
+            if self.index == 128 && full - i >= 128 {
+                // The buffer is used up and 8 blocks or more are due: they go straight into `dest`.
+                self.base = self.base.wrapping_add(8);
+                Wide::write(dest, 4 * i, &self.seed, self.stream, self.base, self.doubles);
+                i += 128;
+            } else {
+                let bytes = self.next_u32().to_le_bytes();
+                *chunk_at_mut::<u8, 4>(dest, 4 * i) = bytes;
+                i += 1;
+            }
         }
         let rest = len % 4;
         if rest > 0 {
@@ -180,3 +191,95 @@ impl<R: Rounds> ChaChaRng<R> {
         self.seed
     }
 }
+
+/// A clone is the same generator: it gives the same numbers from now on.
+impl<R: Rounds> Clone for ChaChaRng<R> {
+    ghost is_clone = { λ it made. made ≡ it };
+
+    #[inline]
+    fn clone(&self) -> Self {
+        ChaChaRng {
+            doubles: self.doubles,
+            seed: self.seed,
+            stream: self.stream,
+            base: self.base,
+            index: self.index,
+            buffer: self.buffer,
+            rounds: PhantomData,
+        }
+    }
+}
+
+/// Two generators are equal if they have the same seed, stream and place in the stream, as in the Rust crate: then
+/// they give the same numbers from now on.
+impl<R: Rounds> PartialEq for ChaChaRng<R> {
+    ghost eq = { specs.same };
+    ghost laws = { specs.same-laws };
+
+    fn eq(&self, other: &Self) -> bool {
+        self.stream == other.stream && self.get_word_pos() == other.get_word_pos() && self.seed == other.seed
+    }
+}
+
+impl<R: Rounds> Eq for ChaChaRng<R> {
+    ghost laws = { specs.same-equivalence };
+}
+
+/// Shows no part of the state, as the Rust crate does.
+impl<R: Rounds> fmt::Debug for ChaChaRng<R> {
+    #[unconfined]
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.doubles == 4 {
+            f.write_str("ChaCha8Rng { rng: BlockRng { core: ChaChaXCore {}, .. } }")
+        } else if self.doubles == 6 {
+            f.write_str("ChaCha12Rng { rng: BlockRng { core: ChaChaXCore {}, .. } }")
+        } else {
+            f.write_str("ChaCha20Rng { rng: BlockRng { core: ChaChaXCore {}, .. } }")
+        }
+    }
+}
+
+/// The seed is the key of ChaCha. The generator starts at word 0 of stream 0.
+impl<R: Rounds> SeedableRng<32> for ChaChaRng<R> {
+    ghost seeded = { λ seed made. made ≡ specs.new R-Rounds.COUNT seed };
+
+    #[inline]
+    fn from_seed(seed: [u8; 32]) -> Self {
+        ChaChaRng::<R>::from_seed(seed)
+    }
+}
+
+/// Each word is the next word of the key stream. A `u64` is two of them, the first one low, and the bytes are those
+/// of the next words, the lowest byte first, with what is left of the last word dropped.
+impl<R: Rounds> TryRng for ChaChaRng<R> {
+    type Error = Infallible;
+
+    ghost gives_u32 = { λ it value after. (value ≡ specs.next_word it) × (after ≡ specs.advance it 1) };
+
+    ghost gives_u64 = { λ it value after. (value ≡ specs.next_u64 it) × (after ≡ specs.advance it 2) };
+
+    ghost gives_bytes = {
+        λ it out after. (out ≡ specs.fill it (length out)) × (after ≡ specs.advance it ((length out + 3) / 4))
+    };
+
+    ghost fails = { λ _. ⊥ };
+
+    #[inline]
+    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+        Ok(ChaChaRng::<R>::next_u32(self))
+    }
+
+    #[inline]
+    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+        Ok(ChaChaRng::<R>::next_u64(self))
+    }
+
+    #[inline]
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
+        ChaChaRng::<R>::fill_bytes(self, dest);
+        Ok(())
+    }
+}
+
+/// The generator is meant to be unpredictable. Nothing here proves that.
+impl<R: Rounds> TryCryptoRng for ChaChaRng<R> {}

@@ -10,6 +10,12 @@ from Rattle.core.specs.Numbers.Bits use little_endian, rotate_right
 from native.List use get_or, take
 from std.List use List, [], map, ◌++◌
 from std.Path use ◌≡◌
+from std.Bool use Bool
+from std.List use ◌∷◌
+from Rattle.core.specs.Traits.Cmp use IsEquivalence, IsPartialEquivalence, is_eq, list_eq, nat_cmp
+from Rattle.core.specs.Lemmas.Traits.PartialCmp use of_equivalence
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total, ties
+use Rattle.core.specs.Lemmas.Traits.Cmp as Cmp
 
 -- A generator: the rounds (as double rounds), the seed, the stream and the next word's place in it
 pub record Rng : Type 0 where
@@ -79,3 +85,20 @@ pcg_words s (suc c) = pcg_words s c ++ pcg_bytes (pcg_after s (suc c))
 
 abbrev pub seed_of : ℕ → List ℕ
 seed_of s = pcg_words s 8
+
+-- ---- Equality, as the Rust crate has it: the seed, the stream and the place
+
+abbrev pub same_nat : ℕ → ℕ → Bool
+same_nat x y = is_eq (nat_cmp x y)
+
+abbrev pub key : Rng → List ℕ
+key r = r.stream ∷ r.position ∷ r.seed
+
+abbrev pub same : Rng → Rng → Bool
+same x y = list_eq same_nat (key x) (key y)
+
+pub same-equivalence : IsEquivalence same
+same-equivalence = Cmp.equal_on key (Cmp.list_equal (ties nat_total))
+
+pub same-laws : IsPartialEquivalence same
+same-laws = of_equivalence same-equivalence

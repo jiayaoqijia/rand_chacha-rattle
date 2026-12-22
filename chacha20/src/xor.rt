@@ -19,6 +19,16 @@ pub(crate) fn xor_row(data: &mut [u8], at: usize, row: u32x8)
     *chunk = (u8x32::from_array(*chunk) ^ row.to_le_bytes()).to_array();
 }
 
+/// Writes the bytes of the words of `row` into `data`, from `at` on.
+#[inline(always)]
+pub(crate) fn put_row(data: &mut [u8], at: usize, row: u32x8)
+    requires { at + 32 ≤ length data.old }
+    ensures bytes { data.new ≡ take at data.old ++ specs.row_bytes row ++ drop (at + 32) data.old }
+    ensures length { length data.new ≡ length data.old }
+{
+    *chunk_at_mut::<u8, 32>(data, at) = row.to_le_bytes().to_array();
+}
+
 /// Xors `count` bytes of `data`, from `at` on, with those of `key` from `skip` on.
 #[inline]
 fn xor_bytes(data: &mut [u8], at: usize, count: usize, key: &[u8; 64], skip: usize)

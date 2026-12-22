@@ -1,0 +1,120 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Blocks written as bytes into a slice, for `rand_chacha`
+
+from RattleGenerated.Prelude use ThisTarget
+mod Writes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.chacha20.crate.needs use
+    eight-write_blocks-loop-k-init-goal, eight-write_blocks-loop-k-preserved-goal, eight-write_blocks-returns-goal,
+    wide-impl-Wide-write-returns-goal, xor-put_row-returns-clause-bytes-goal
+from Rattle.chacha20.crate.proofs.Pieces use bytes_in_rows
+from Rattle.chacha20.specs.ChaCha use block_words, serialize
+from Rattle.chacha20.specs.Lemmas use blocks_bytes-same, length-blocks_bytes, length-serialize, put-after
+from Rattle.chacha20.specs.Stream use lane_of, row_bytes, state_in
+from Rattle.chacha20.specs.Wide use blocks_bytes, wide_bytes
+from RattleLanguage.Target use address_space
+from native.List use drop, drop-drop, length, length-take_of_le, take, take-append-drop
+from std.List use List, [], append_assoc, append-nil, ◌++◌, ◌∷◌
+from std.Option use some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub xor-put_row-returns-clause-bytes {𝓁} : xor-put_row-returns-clause-bytes-goal {𝓁}
+xor-put_row-returns-clause-bytes known =
+    let old = known.args.data.old in
+    let at = known.args.at in
+    let key = row_bytes known.args.row in
+    let is_key : known.to_le_bytes.result ≡ key =
+      bytes_in_rows known.args.row known.to_le_bytes.result
+        (known.to_le_bytes.range-length ∙ ap (λ n. 4 * n) (sym known.ranges.row-length))
+        (λ i below. known.to_le_bytes.ensures.value i (omega (below, known.ranges.row-length))) in
+    let put : known.chunk_at_mut.result.new ≡ key =
+      known.end-value ∙ known.to_array-chunk_at_mut.ensures.value ∙ is_key in
+    let long : length known.chunk_at_mut.result.new ≡ 32 =
+      ap length known.end-value ∙ known.to_array-chunk_at_mut.range-length in
+    known.end-data ∙ known.chunk_at_mut.ensures.after long ∙ ap (λ it. take at old ++ it ++ drop (at + 32) old) put
+
+pub eight-write_blocks-loop-k-init {𝓁} : eight-write_blocks-loop-k-init-goal {𝓁}
+unfolding blocks_bytes
+eight-write_blocks-loop-k-init known =
+    let at0 : known.args.at ≡ known.args.at + 64 * 0 = omega in
+    sym (take-append-drop known.args.at known.args.data.old)
+    ∙ λ i. sym (append-nil (take known.args.at known.args.data.old)) i ++ drop (at0 i) known.args.data.old
+
+pub eight-write_blocks-loop-k-preserved {𝓁} : eight-write_blocks-loop-k-preserved-goal {𝓁}
+unfolding blocks_bytes serialize
+eight-write_blocks-loop-k-preserved known =
+    let k = known.loop-k.k in
+    let d = known.args.data.old in
+    let at = known.args.at in
+    let s = known.args.s.now in
+    let block_at : ℕ → List ℕ = λ n. serialize (state_in lane_of s n) in
+    let a = at + 64 * k in
+    let inside : k < 8 = known.loop-k-test.is in
+    let next : (k + 1) % address_space known.target ≡ suc k =
+      ap (λ width. (k + 1) % width) known.wide_words.address_space ∙ omega only inside in
+    let low : row_bytes known.element-low.value ≡ take 32 (block_at k) =
+      ap row_bytes (some-injective _ _ (sym known.element-low.is ∙ known.columns-low.ensures.value k inside))
+      ∙ ap (λ it. take 32 (serialize (state_in lane_of it k))) (sym known.fields_of-s.is) in
+    let high : row_bytes known.element-high.value ≡ drop 32 (block_at k) =
+      ap row_bytes (some-injective _ _ (sym known.element-high.is ∙ known.columns-high.ensures.value k inside))
+      ∙ ap (λ it. drop 32 (serialize (state_in lane_of it k))) (sym known.fields_of-s.is) in
+    let t = take at d in
+    let b = blocks_bytes block_at k in
+    let r = drop a d in
+    let room : at + 512 ≤ length d = known.requires in
+    let lt : length t ≡ at = length-take_of_le at d (omega only room) in
+    let lb : length b ≡ 64 * k = length-blocks_bytes block_at k (λ n. length-serialize (state_in lane_of s n)) in
+    let la : length (t ++ b) ≡ a = native.List.length-append t b ∙ omega (lt, lb) in
+    let l32 = take 32 (block_at k) in
+    let h32 = drop 32 (block_at k) in
+    let first : known.borrow-put_row.new ≡ t ++ b ++ l32 ++ drop 32 r =
+      known.put_row.ensures.bytes
+      ∙ (λ i. take a (known.loop-k.invariant i) ++ low i ++ drop (a + 32) (known.loop-k.invariant i))
+      ∙ put-after (t ++ b) r l32 a 32 la in
+    let la2 : length (t ++ b ++ l32) ≡ a + 32 =
+      native.List.length-append (t ++ b) l32 ∙ omega (la, native.List.length-take_of_le 32 (block_at k)
+        (omega (length-serialize (state_in lane_of s k)))) in
+    let ends : drop 32 (drop 32 r) ≡ drop (at + 64 * suc k) d =
+      drop-drop 32 32 r ∙ drop-drop (32 + 32) a d ∙ ap (λ n. drop n d) omega in
+    let whole : l32 ++ h32 ≡ block_at k = take-append-drop 32 (block_at k) in
+    let second : known.borrow-put_row-2.new ≡ t ++ (b ++ block_at k) ++ drop (at + 64 * suc k) d =
+      known.put_row-2.ensures.bytes
+      ∙ (λ i. take (a + 32) (first i) ++ high i ++ drop (a + 32 + 32) (first i))
+      ∙ ap (λ n. take (a + 32) (t ++ b ++ l32 ++ drop 32 r) ++ h32 ++ drop n (t ++ b ++ l32 ++ drop 32 r)) omega
+      ∙ put-after (t ++ b ++ l32) (drop 32 r) h32 (a + 32) 32 la2
+      ∙ (λ i. append_assoc (t ++ b) l32 h32 i ++ ends i)
+      ∙ (λ i. ((t ++ b) ++ whole i) ++ drop (at + 64 * suc k) d)
+      ∙ (λ i. append_assoc t b (block_at k) i ++ drop (at + 64 * suc k) d) in
+    second ∙ (λ i. t ++ blocks_bytes block_at (sym next i) ++ drop (at + 64 * sym next i) d)
+
+pub eight-write_blocks-returns {𝓁} : eight-write_blocks-returns-goal {𝓁}
+eight-write_blocks-returns known =
+    let eight : known.loop-k.k ≡ 8 = omega (known.loop-k.is-between, known.loop-k-test.is) in
+    let block_at : ℕ → List ℕ = λ n. serialize (state_in lane_of known.args.s.now n) in
+    known.end-data ∙ known.loop-k.invariant
+    ∙ λ i. take known.args.at known.args.data.old ++ blocks_bytes block_at (eight i)
+      ++ drop (known.args.at + 64 * eight i) known.args.data.old
+
+pub wide-impl-Wide-write-returns {𝓁} : wide-impl-Wide-write-returns-goal {𝓁}
+wide-impl-Wide-write-returns known =
+    let count = known.args.count in
+    let stream = known.args.stream in
+    let d = known.args.dest.old in
+    let start_is = sym known.fields_of-from.is ∙ known.start-from.ensures.value in
+    let s = known.eight_blocks-s.result in
+    let same : (k : ℕ) → k < 8
+        → serialize (state_in lane_of s k) ≡ wide_bytes known.args.doubles known.args.key.now stream (count + k) =
+      λ k below.
+        let high : count / 2 ^ 32 ≡ (count + k) / 2 ^ 32 = omega (known.requires.blocks, below) in
+        let low : (count % 2 ^ 32 + k) % 2 ^ 32 ≡ (count + k) % 2 ^ 32 = omega in
+        ap serialize (known.eight_blocks-s.ensures.value k below)
+        ∙ λ i. serialize (block_words known.args.doubles
+            (record (start_is i) { w13 = high i; w14 = stream % 2 ^ 32; w15 = stream / 2 ^ 32 }) (low i)) in
+    known.end-dest ∙ known.write_blocks.ensures.value
+    ∙ λ i. take known.args.at d
+      ++ blocks_bytes-same (λ k. serialize (state_in lane_of s k))
+           (λ k. wide_bytes known.args.doubles known.args.key.now stream (count + k)) 8 same i
+      ++ drop (known.args.at + 512) d

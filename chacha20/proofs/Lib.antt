@@ -11,6 +11,7 @@ pub mod Pieces
 pub mod Shuffles
 pub mod Steps
 pub mod Wide
+pub mod Writes
 
 from Prim.Native.Nat use bit_xor, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.chacha20.crate.needs use

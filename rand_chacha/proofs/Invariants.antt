@@ -4,10 +4,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.rand_chacha.crate.given use rng-impl-ChaChaRng-R-fill_bytes-given, rng-impl-ChaChaRng-R-seed_from_u64-given
-from Rattle.rand_chacha.specs use advance, next_word, pcg_after, pcg_words, word_bytes
+from Rattle.rand_chacha.specs use Buffered, advance, next_word, pcg_after, pcg_words, word_bytes
 from native.List use drop, length, replicate, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -28,7 +28,13 @@ rng-impl-ChaChaRng-R-fill_bytes g = record {
     × (now.i ≤ now.full)
     × (length now.dest.old ≡ now.len)
     × (now.self.old ≡ advance now.args.self.old now.i)
-    × (now.dest.old ≡ word_bytes now.args.self.old now.i ++ drop (4 * now.i) now.args.dest.old);
+    × (now.dest.old ≡ word_bytes now.args.self.old now.i ++ drop (4 * now.i) now.args.dest.old)
+    × (now.fields_of-self.base % 8 ≡ 0)
+    × (now.fields_of-self.index ≤ 128)
+    × (now.fields_of-self.index < 128
+       → Buffered now.fields_of-self.doubles now.fields_of-self.seed now.fields_of-self.stream now.fields_of-self.base
+           now.fields_of-self.buffer);
+  loop-i-measure = λ now. now.full - now.i;
   loop-j = λ now.
     (now.len ≡ length now.args.dest.old)
     × (now.full ≡ now.len / 4)

@@ -1,0 +1,100 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The words from a block's start on are the bytes of whole blocks, as `fill_bytes` writes them.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Blocks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.chacha20.specs.ChaCha use Words, serialize
+from Rattle.chacha20.specs.Wide use blocks_bytes, wide_block, wide_bytes, words_of
+from Rattle.chacha20.specs.Lemmas use blocks_bytes-same
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.rand_chacha.crate.proofs.Words use advance-advance
+from Rattle.rand_chacha.specs use Rng, advance, next_word, period, word_bytes
+from RattleGenerated.Prelude use refl
+from native.List use get_or
+from std.List use List, [], append_assoc, append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- Two moves are one.
+pub advance-twice : (r : Rng) (a c : ℕ) → advance (advance r a) c ≡ advance r (a + c)
+advance-twice r a zero = let e : a ≡ a + 0 = omega in ap (advance r) e
+advance-twice r a (suc c) = let e : suc (a + c) ≡ a + suc c = omega in advance-advance r a c ∙ ap (advance r) e
+
+-- A move changes only the place.
+pub advance-keeps : (r : Rng) (m : ℕ)
+    → ((advance r m).doubles ≡ r.doubles) × ((advance r m).seed ≡ r.seed) × ((advance r m).stream ≡ r.stream)
+advance-keeps r zero = (refl, refl, refl)
+advance-keeps r (suc m) = (refl, refl, refl)
+
+pub advance-position : (r : Rng) (m : ℕ) → r.position < period → (advance r m).position ≡ (r.position + m) % period
+advance-position r zero below = omega
+advance-position r (suc m) below = refl
+
+-- The words up to `a + b` are those up to `a`, and then `b` more from there.
+pub word_bytes-split : (r : Rng) (a b : ℕ) → word_bytes r (a + b) ≡ word_bytes r a ++ word_bytes (advance r a) b
+unfolding word_bytes
+word_bytes-split r a zero =
+    let e : a + 0 ≡ a = omega in ap (word_bytes r) e ∙ sym (append-nil (word_bytes r a))
+word_bytes-split r a (suc c) =
+    let e : a + suc c ≡ suc (a + c) = omega in
+    ap (word_bytes r) e
+    ∙ (λ k. word_bytes-split r a c k ++ little_endian 4 (next_word (sym (advance-twice r a c) k)))
+    ∙ append_assoc (word_bytes r a) (word_bytes (advance r a) c) (little_endian 4 (next_word (advance (advance r a) c)))
+
+pub word_bytes-as_blocks : (r : Rng) (n : ℕ)
+    → word_bytes r n ≡ blocks_bytes (λ j. little_endian 4 (next_word (advance r j))) n
+unfolding word_bytes blocks_bytes
+word_bytes-as_blocks r zero = refl
+word_bytes-as_blocks r (suc n) = λ k. word_bytes-as_blocks r n k ++ little_endian 4 (next_word (advance r n))
+
+-- Word `j` from the start of block `q`
+pub word-in-block : (r : Rng) (q j : ℕ)
+    → r.position ≡ 16 * q
+    → q < 2 ^ 64
+    → j < 16
+    → next_word (advance r j) ≡ get_or (wide_block r.doubles r.seed r.stream q) j 0
+word-in-block r q zero e small _ =
+    let block : r.position / 16 ≡ q = omega in
+    let word : r.position % 16 ≡ 0 = omega in
+    λ i. get_or (wide_block r.doubles r.seed r.stream (block i)) (word i) 0
+word-in-block r q (suc j) e small below =
+    let block : (r.position + suc j) % period / 16 ≡ q = omega in
+    let word : (r.position + suc j) % period % 16 ≡ suc j = omega in
+    λ i. get_or (wide_block r.doubles r.seed r.stream (block i)) (word i) 0
+
+pub serialize-words : (b : Words) → blocks_bytes (λ j. little_endian 4 (get_or (words_of b) j 0)) 16 ≡ serialize b
+unfolding blocks_bytes serialize
+serialize-words b = refl
+
+-- The 16 words from the start of block `q` are its bytes.
+pub word_bytes-block : (r : Rng) (q : ℕ)
+    → r.position ≡ 16 * q
+    → q < 2 ^ 64
+    → word_bytes r 16 ≡ wide_bytes r.doubles r.seed r.stream q
+word_bytes-block r q e small =
+    word_bytes-as_blocks r 16
+    ∙ blocks_bytes-same (λ j. little_endian 4 (next_word (advance r j)))
+        (λ j. little_endian 4 (get_or (wide_block r.doubles r.seed r.stream q) j 0)) 16
+        (λ j below. ap (little_endian 4) (word-in-block r q j e small below))
+    ∙ serialize-words _
+
+-- And `16 * n` words are `n` blocks.
+pub word_bytes-blocks : (r : Rng) (q n : ℕ)
+    → r.position ≡ 16 * q
+    → q + n ≤ 2 ^ 64
+    → word_bytes r (16 * n) ≡ blocks_bytes (λ k. wide_bytes r.doubles r.seed r.stream (q + k)) n
+unfolding word_bytes blocks_bytes
+word_bytes-blocks r q zero e fits = refl
+word_bytes-blocks r q (suc n) e fits =
+    let t = advance r (16 * n) in
+    let kept = advance-keeps r (16 * n) in
+    let at : t.position ≡ 16 * (q + n) = advance-position r (16 * n) (omega (e, fits)) ∙ omega (e, fits) in
+    let last : word_bytes t 16 ≡ wide_bytes r.doubles r.seed r.stream (q + n) =
+      word_bytes-block t (q + n) at (omega fits)
+      ∙ λ i. wide_bytes (kept.0 i) (kept.1 i) (kept.2 i) (q + n) in
+    let e16 : 16 * suc n ≡ 16 * n + 16 = omega in
+    ap (word_bytes r) e16 ∙ word_bytes-split r (16 * n) 16
+    ∙ λ i. word_bytes-blocks r q n e (omega fits) i ++ last i

@@ -4,14 +4,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.chacha20.crate.given use
-    eight-double_rounds-given, eight-xor_blocks-given, two-double_rounds-given, xor-apply-given, xor-xor_bytes-given
+    eight-double_rounds-given, eight-write_blocks-given, eight-xor_blocks-given, two-double_rounds-given, xor-apply-given, xor-xor_bytes-given
 from Rattle.chacha20.crate.proofs.Pieces use so_far
 from Rattle.chacha20.specs.ChaCha use Words, double_rounds, serialize
+from Rattle.chacha20.specs.Wide use blocks_bytes
 from Rattle.chacha20.specs.Stream use IsRest, half, lane_of, state_in, xor_at, xor_blocks
 from native.List use drop, length, take
-from std.List use List
+from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub eight-double_rounds {𝓁} : eight-double_rounds-given {𝓁, _}
@@ -57,4 +58,13 @@ xor-apply = record {
       Reached now.args.doubles now.args.from.now now.args.position now.args.rest.old now.args.data.old now.at
         now.data.old;
   many-measure = λ now. length now.args.data - now.at;
+}
+
+abbrev pub eight-write_blocks {𝓁} : eight-write_blocks-given {𝓁, _}
+eight-write_blocks = record {
+  loop-k = λ now.
+      now.data.old
+      ≡ take now.args.at now.args.data.old
+        ++ blocks_bytes (λ k. serialize (state_in lane_of now.args.s.now k)) now.k
+        ++ drop (now.args.at + 64 * now.k) now.args.data.old;
 }

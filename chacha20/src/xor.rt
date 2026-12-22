@@ -1,0 +1,92 @@
+// Copyright 2026 The chacha20-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Xors a text with the key stream.
+
+use crate::eight::{eight_blocks, xor_blocks};
+use crate::state::State;
+use crate::two::two_blocks;
+use core::slice::chunk_at_mut;
+use std::simd::{ToBytes, u8x32, u32x8};
+
+/// Xors 32 bytes of `data`, from `at` on, with the words of `row`.
+#[inline(always)]
+pub(crate) fn xor_row(data: &mut [u8], at: usize, row: u32x8)
+    requires { at + 32 ≤ length data.old }
+    ensures { data.new ≡ specs.xor_at at (specs.row_bytes row) data.old }
+{
+    let chunk = chunk_at_mut::<u8, 32>(data, at);
+    *chunk = (u8x32::from_array(*chunk) ^ row.to_le_bytes()).to_array();
+}
+
+/// Xors `count` bytes of `data`, from `at` on, with those of `key` from `skip` on.
+#[inline]
+fn xor_bytes(data: &mut [u8], at: usize, count: usize, key: &[u8; 64], skip: usize)
+    requires data { at + count ≤ length data.old }
+    requires key { skip + count ≤ 64 }
+    ensures { data.new ≡ specs.xor_at at (take count (drop skip key.now)) data.old }
+{
+    for i in 0..count {
+        data[at + i] ^= key[skip + i];
+    }
+}
+
+/// Xors 64 bytes of `data`, from `at` on, with the words of a block.
+#[inline(always)]
+fn xor_block(data: &mut [u8], at: usize, block: (u32x8, u32x8))
+    requires { at + 64 ≤ length data.old }
+    ensures { data.new ≡ specs.xor_at at (specs.row_bytes block.0 ++ specs.row_bytes block.1) data.old }
+{
+    xor_row(data, at, block.0);
+    xor_row(data, at + 32, block.1);
+}
+
+/// The bytes of a block.
+#[inline(always)]
+fn bytes_of(block: (u32x8, u32x8)) -> [u8; 64]
+    ensures { result ≡ specs.row_bytes block.0 ++ specs.row_bytes block.1 }
+{
+    let mut bytes = [0; 64];
+    xor_block(&mut bytes, 0, block);
+    bytes
+}
+
+/// One block of the key stream.
+pub(crate) fn block(from: &State<u32>, count: u32, doubles: usize) -> [u8; 64]
+    ensures { result ≡ specs.block doubles from.now count }
+{
+    let (first, _) = two_blocks(from, count, doubles);
+    bytes_of(first)
+}
+
+/// Encrypts `data` with the key stream from `position` on. `rest` has the last block, if some of it is left.
+pub(crate) fn apply(from: &State<u32>, doubles: usize, position: u64, rest: &mut [u8; 64], data: &mut [u8])
+    requires fits { position + length data.old ≤ specs.limit }
+    requires rest { specs.IsRest doubles from.now position rest.old }
+    ensures text { data.new ≡ specs.encrypt doubles from.now position data.old }
+    ensures rest { specs.IsRest doubles from.now (position + length data.old) rest.new }
+{
+    let len = data.len();
+    let used = (position % 64) as usize;
+    let mut at = 0;
+    if used != 0 {
+        at = if len < 64 - used { len } else { 64 - used };
+        xor_bytes(data, 0, at, rest, used);
+    }
+    'many: while len - at > 128 {
+        let count = if len - at < 512 { (len - at) / 64 } else { 8 };
+        xor_blocks(data, at, count, &eight_blocks(from, ((position + at as u64) / 64) as u32, doubles));
+        at += 64 * count;
+    }
+    if at < len {
+        let (first, second) = two_blocks(from, ((position + at as u64) / 64) as u32, doubles);
+        let mut last = first;
+        if len - at >= 64 {
+            xor_block(data, at, first);
+            at += 64;
+            last = second;
+        }
+        *rest = bytes_of(last);
+        xor_bytes(data, at, len - at, rest, 0);
+    }
+}

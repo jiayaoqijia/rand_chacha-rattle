@@ -1,0 +1,182 @@
+// Copyright 2026 The rand_chacha-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A generator that gives the words of a ChaCha key stream in order. It works out 8 blocks at a time.
+
+use chacha20::{Rounds, Wide};
+use core::slice::chunk_at_mut;
+use std::marker::{Model, PhantomData};
+
+/// The multiplier and increment of PCG32, which `seed_from_u64` uses
+const MUL: u64 = 0x5851_f42d_4c95_7f2d;
+const INC: u64 = 0xa176_54e4_6fbe_17f3;
+
+/// The 8 blocks before block 0. A new generator stands at their end, so that it starts with block 0.
+const BEFORE_START: u64 = 0xffff_ffff_ffff_fff8;
+
+/// A generator with the rounds of `R`. The names [`ChaCha20Rng`](crate::ChaCha20Rng),
+/// [`ChaCha12Rng`](crate::ChaCha12Rng) and [`ChaCha8Rng`](crate::ChaCha8Rng) stand for it. A contract sees it as a
+/// `specs.Rng`: the seed, the stream and the place in the stream, counted in words.
+#[derive(Drop)]
+pub struct ChaChaRng<R: Rounds> {
+    /// Half the number of rounds
+    doubles: usize,
+    seed: [u8; 32],
+    stream: u64,
+    /// The first of the 8 blocks in `buffer`
+    base: u64,
+    /// Which of the 128 words in `buffer` comes next. At 128 the next 8 blocks are due.
+    index: usize,
+    buffer: Wide,
+    rounds: PhantomData<R>,
+    ghost aligned: { base % 8 ≡ 0 },
+    ghost index_fits: { index ≤ 128 },
+    ghost buffered: { index < 128 → specs.Buffered doubles seed stream base buffer },
+}
+
+impl<R: Rounds> Model for ChaChaRng<R> {
+    ghost Value = { specs.Rng };
+    ghost ChaChaRng = {
+        λ doubles seed stream base index _ _. record {
+            doubles = doubles; seed = seed; stream = stream; position = (16 * base + index) % specs.period;
+        }
+    };
+}
+
+/// One step of PCG32: the new state, and the bytes of the word that it gives.
+#[inline]
+fn pcg32(state: &mut u64) -> [u8; 4]
+    ensures state { state.new ≡ specs.pcg_step state.old }
+    ensures bytes { result ≡ specs.pcg_bytes state.new }
+{
+    *state = state.wrapping_mul(MUL).wrapping_add(INC);
+    let s = *state;
+    let xorshifted = ((((s >> 18) ^ s) >> 27) % 0x1_0000_0000) as u32;
+    let rot = (s >> 59) as u32;
+    xorshifted.rotate_right(rot).to_le_bytes()
+}
+
+impl<R: Rounds> ChaChaRng<R> {
+    /// A generator at the start of stream 0 of `seed`
+    #[inline]
+    pub fn from_seed(seed: [u8; 32]) -> ChaChaRng<R>
+        ensures { result ≡ specs.new R-Rounds.COUNT seed }
+    {
+        ChaChaRng {
+            doubles: R::COUNT,
+            seed,
+            stream: 0,
+            base: BEFORE_START,
+            index: 128,
+            buffer: Wide::empty(),
+            rounds: PhantomData,
+        }
+    }
+
+    /// A generator whose seed comes from `state` by PCG32, as `rand_core` makes it. This is for tests and
+    /// simulations: 64 bits are too few for a secret.
+    pub fn seed_from_u64(state: u64) -> ChaChaRng<R>
+        ensures { result ≡ specs.new R-Rounds.COUNT (specs.seed_of state) }
+    {
+        let mut seed = [0; 32];
+        let mut s = state;
+        for i in 0..8 {
+            let bytes = pcg32(&mut s);
+            *chunk_at_mut::<u8, 4>(&mut seed, 4 * i) = bytes;
+        }
+        ChaChaRng::from_seed(seed)
+    }
+
+    /// The next word
+    #[inline]
+    pub fn next_u32(&mut self) -> u32
+        ensures value { result ≡ specs.next_word self.old }
+        ensures next { self.new ≡ specs.advance self.old 1 }
+    {
+        if self.index == 128 {
+            self.base = self.base.wrapping_add(8);
+            self.buffer = Wide::new(&self.seed, self.stream, self.base, self.doubles);
+            self.index = 0;
+        }
+        let word = self.buffer.word(self.index);
+        self.index += 1;
+        word
+    }
+
+    /// The next two words, the first as the lower half
+    #[inline]
+    pub fn next_u64(&mut self) -> u64
+        ensures value { result ≡ specs.next_u64 self.old }
+        ensures next { self.new ≡ specs.advance self.old 2 }
+    {
+        let low = self.next_u32() as u64;
+        let high = self.next_u32() as u64;
+        low + (high << 32)
+    }
+
+    /// Fills `dest` with the bytes of the next words, the lowest byte of each first. The bytes of the last word that
+    /// don't fit are lost.
+    pub fn fill_bytes(&mut self, dest: &mut [u8])
+        ensures bytes { dest.new ≡ specs.fill self.old (length dest.old) }
+        ensures next { self.new ≡ specs.advance self.old ((length dest.old + 3) / 4) }
+    {
+        let len = dest.len();
+        let full = len / 4;
+        for i in 0..full {
+            let bytes = self.next_u32().to_le_bytes();
+            *chunk_at_mut::<u8, 4>(dest, 4 * i) = bytes;
+        }
+        let rest = len % 4;
+        if rest > 0 {
+            let last = self.next_u32().to_le_bytes();
+            let at = 4 * full;
+            for j in 0..rest {
+                dest[at + j] = last[j];
+            }
+        }
+    }
+
+    /// The place in the stream, in words, modulo 2^68
+    #[inline]
+    pub fn get_word_pos(&self) -> u128
+        ensures { result ≡ self.now.position }
+    {
+        (16 * (self.base as u128) + self.index as u128) % (1 << 68)
+    }
+
+    /// Goes to word `word_offset` modulo 2^68 of the stream.
+    pub fn set_word_pos(&mut self, word_offset: u128)
+        ensures { self.new ≡ specs.seek self.old word_offset }
+    {
+        let block = ((word_offset / 16) % (1 << 64)) as u64;
+        self.base = block - block % 8;
+        self.index = 16 * (block % 8) as usize + (word_offset % 16) as usize;
+        self.buffer = Wide::new(&self.seed, self.stream, self.base, self.doubles);
+    }
+
+    /// Goes to the same place in stream `stream`.
+    pub fn set_stream(&mut self, stream: u64)
+        ensures { self.new ≡ specs.with_stream self.old stream }
+    {
+        self.stream = stream;
+        if self.index < 128 {
+            self.buffer = Wide::new(&self.seed, stream, self.base, self.doubles);
+        }
+    }
+
+    /// The stream
+    #[inline]
+    pub fn get_stream(&self) -> u64
+        ensures { result ≡ self.now.stream }
+    {
+        self.stream
+    }
+
+    /// The seed
+    #[inline]
+    pub fn get_seed(&self) -> [u8; 32]
+        ensures { result ≡ self.now.seed }
+    {
+        self.seed
+    }
+}

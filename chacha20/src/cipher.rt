@@ -1,0 +1,179 @@
+// Copyright 2026 The chacha20-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A cipher that gets its text in pieces, and can go to any place in the key stream.
+
+use crate::rounds::Rounds;
+use crate::state::{State, start};
+use crate::xor::{apply, block};
+use std::marker::{Model, PhantomData};
+
+ghost { from native.List use replicate };
+
+/// The end of the key stream was reached. Nothing was changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StreamCipherError;
+
+/// How many bytes of the key stream may be used, 256 GiB - 64.
+const LIMIT: u64 = 64 * 0xffff_ffff;
+
+/// A cipher with the rounds of `R` and a nonce of `N` bytes. The names without parameters, such as
+/// [`ChaCha20`](crate::ChaCha20), stand for it. A contract sees it as a `specs.Cipher`.
+#[derive(Drop)]
+pub struct ChaCha<R: Rounds, const N: usize> {
+    /// Half the number of rounds
+    doubles: usize,
+    from: State<u32>,
+    position: u64,
+    /// The block that the last piece ended in, if some of it is left.
+    rest: [u8; 64],
+    rounds: PhantomData<R>,
+    ghost fits: { position ≤ specs.limit },
+    ghost rest_is: { specs.IsRest doubles from position rest },
+}
+
+impl<R: Rounds, const N: usize> Model for ChaCha<R, N> {
+    ghost Value = { specs.Cipher };
+    ghost ChaCha = { λ doubles from position rest _. record { doubles = doubles; from = from; position = position } };
+}
+
+impl<R: Rounds> ChaCha<R, 12> {
+    /// The cipher of RFC 8439, at block 0. A nonce must not come twice with the same key.
+    #[inline]
+    pub fn new(key: &[u8; 32], nonce: &[u8; 12]) -> ChaCha<R, 12>
+        ensures { result ≡ specs.new R-Rounds.COUNT key.now nonce.now }
+    {
+        ChaCha::at_start(start(key, nonce))
+    }
+}
+
+impl<R: Rounds, const N: usize> ChaCha<R, N> {
+    /// A cipher at block 0 of the key stream that `from` gives.
+    #[inline]
+    pub(crate) fn at_start(from: State<u32>) -> ChaCha<R, N>
+        ensures { result ≡ record { doubles = R-Rounds.COUNT; from = from; position = 0 } }
+    {
+        ChaCha { doubles: R::COUNT, from, position: 0, rest: [0; 64], rounds: PhantomData }
+    }
+
+    /// Encrypts or decrypts `data` in place, with the next bytes of the key stream. If there are too few, nothing
+    /// changes.
+    #[inline]
+    pub fn try_apply_keystream(&mut self, data: &mut [u8]) -> Result<(), StreamCipherError>
+        ensures fits {
+            self.old.position + length data.old ≤ specs.limit
+            → (result ≡ Ok tt)
+              × (data.new ≡ specs.apply self.old data.old)
+              × (self.new ≡ specs.advance self.old (length data.old))
+        }
+        ensures ends {
+            specs.limit < self.old.position + length data.old
+            → (result ≡ Err (record { })) × (data.new ≡ data.old) × (self.new ≡ self.old)
+        }
+    {
+        self.check_remaining(data.len())?;
+        apply(&self.from, self.doubles, self.position, &mut self.rest, data);
+        self.position += data.len() as u64;
+        Ok(())
+    }
+
+    /// Encrypts or decrypts `data` in place, with the next bytes of the key stream.
+    ///
+    /// # Panics
+    ///
+    /// If there are too few, as after 256 GiB - 64.
+    #[inline]
+    pub fn apply_keystream(&mut self, data: &mut [u8])
+        panics_only_if { specs.limit < self.old.position + length data.old }
+        ensures text { data.new ≡ specs.apply self.old data.old }
+        ensures cipher { self.new ≡ specs.advance self.old (length data.old) }
+    {
+        if self.try_apply_keystream(data).is_err() {
+            panic!("end of keystream reached");
+        }
+    }
+
+    /// Writes the next bytes of the key stream to `data`, which are what it would make of zeros. If there are too few,
+    /// nothing changes.
+    #[inline]
+    pub fn try_write_keystream(&mut self, data: &mut [u8]) -> Result<(), StreamCipherError>
+        ensures fits {
+            self.old.position + length data.old ≤ specs.limit
+            → (result ≡ Ok tt)
+              × (data.new ≡ specs.apply self.old (replicate (length data.old) 0))
+              × (self.new ≡ specs.advance self.old (length data.old))
+        }
+        ensures ends {
+            specs.limit < self.old.position + length data.old
+            → (result ≡ Err (record { })) × (data.new ≡ data.old) × (self.new ≡ self.old)
+        }
+    {
+        self.check_remaining(data.len())?;
+        data.fill(0);
+        self.try_apply_keystream(data)
+    }
+
+    /// Writes the next bytes of the key stream to `data`.
+    ///
+    /// # Panics
+    ///
+    /// If there are too few, as after 256 GiB - 64.
+    #[inline]
+    pub fn write_keystream(&mut self, data: &mut [u8])
+        panics_only_if { specs.limit < self.old.position + length data.old }
+        ensures text { data.new ≡ specs.apply self.old (replicate (length data.old) 0) }
+        ensures cipher { self.new ≡ specs.advance self.old (length data.old) }
+    {
+        if self.try_write_keystream(data).is_err() {
+            panic!("end of keystream reached");
+        }
+    }
+
+    /// Whether the key stream has `count` more bytes.
+    #[inline]
+    pub fn check_remaining(&self, count: usize) -> Result<(), StreamCipherError>
+        ensures fits { self.now.position + count ≤ specs.limit → result ≡ Ok tt }
+        ensures ends { specs.limit < self.now.position + count → result ≡ Err (record { }) }
+    {
+        if count as u64 > LIMIT - self.position { Err(StreamCipherError) } else { Ok(()) }
+    }
+
+    /// How many bytes of the key stream are used.
+    #[inline]
+    pub fn current_pos(&self) -> u64
+        ensures { result ≡ self.now.position }
+    {
+        self.position
+    }
+
+    /// Goes to the byte of the key stream at `position`. If that is past its end, nothing changes.
+    #[inline]
+    pub fn try_seek(&mut self, position: u64) -> Result<(), StreamCipherError>
+        ensures fits { position ≤ specs.limit → (result ≡ Ok tt) × (self.new ≡ specs.move_to self.old position) }
+        ensures ends { specs.limit < position → (result ≡ Err (record { })) × (self.new ≡ self.old) }
+    {
+        if position > LIMIT {
+            return Err(StreamCipherError);
+        }
+        if position % 64 != 0 {
+            self.rest = block(&self.from, (position / 64) as u32, self.doubles);
+        }
+        self.position = position;
+        Ok(())
+    }
+
+    /// Goes to the byte of the key stream at `position`.
+    ///
+    /// # Panics
+    ///
+    /// If that is past its end, 256 GiB - 64.
+    #[inline]
+    pub fn seek(&mut self, position: u64)
+        panics_only_if { specs.limit < position }
+        ensures { self.new ≡ specs.move_to self.old position }
+    {
+        if self.try_seek(position).is_err() {
+            panic!("position value bigger than keystream length");
+        }
+    }
+}

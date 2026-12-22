@@ -1,0 +1,15 @@
+{
+  "name": "rand_chacha-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use rand_chacha-rattle, the random number generators ChaCha8Rng, ChaCha12Rng and ChaCha20Rng with proofs, for Rattle.",
+  "plugins": [
+    {
+      "name": "rand_chacha-rattle",
+      "source": "./",
+      "description": "Use rand_chacha-rattle, the random number generators ChaCha8Rng, ChaCha12Rng and ChaCha20Rng with proofs, for Rattle."
+    }
+  ]
+}

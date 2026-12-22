@@ -1,0 +1,41 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.rand_chacha.crate.given use rng-impl-ChaChaRng-R-fill_bytes-given, rng-impl-ChaChaRng-R-seed_from_u64-given
+from Rattle.rand_chacha.specs use advance, next_word, pcg_after, pcg_words, word_bytes
+from native.List use drop, length, replicate, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub rng-impl-ChaChaRng-R-seed_from_u64 {𝓁} : (g : _) → rng-impl-ChaChaRng-R-seed_from_u64-given {𝓁, _} g
+rng-impl-ChaChaRng-R-seed_from_u64 g = record {
+  loop-i = λ now.
+    (now.i ≤ 8)
+    × (now.s ≡ pcg_after now.args.state now.i)
+    × (now.seed ≡ pcg_words now.args.state now.i ++ replicate (32 - 4 * now.i) 0);
+}
+
+abbrev pub rng-impl-ChaChaRng-R-fill_bytes {𝓁} : (g : _) → rng-impl-ChaChaRng-R-fill_bytes-given {𝓁, _} g
+rng-impl-ChaChaRng-R-fill_bytes g = record {
+  loop-i = λ now.
+    (now.len ≡ length now.args.dest.old)
+    × (now.full ≡ now.len / 4)
+    × (now.i ≤ now.full)
+    × (length now.dest.old ≡ now.len)
+    × (now.self.old ≡ advance now.args.self.old now.i)
+    × (now.dest.old ≡ word_bytes now.args.self.old now.i ++ drop (4 * now.i) now.args.dest.old);
+  loop-j = λ now.
+    (now.len ≡ length now.args.dest.old)
+    × (now.full ≡ now.len / 4)
+    × (now.rest ≡ now.len % 4)
+    × (now.at ≡ 4 * now.full)
+    × (now.j ≤ now.rest)
+    × (length now.dest.old ≡ now.len)
+    × (now.last ≡ little_endian 4 (next_word (advance now.args.self.old now.full)))
+    × (now.dest.old ≡ word_bytes now.args.self.old now.full ++ take now.j now.last ++ drop (now.at + now.j) now.args.dest.old);
+}

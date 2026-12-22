@@ -1,0 +1,42 @@
+// Copyright 2026 The chacha20-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! How many rounds a cipher has.
+
+/// The number in a name like ChaCha20, as a type.
+pub trait Rounds {
+    /// How many double rounds that is, so half the number.
+    const COUNT: usize;
+}
+
+/// 8 rounds
+#[derive(Clone, Copy, Debug)]
+pub struct R8;
+
+impl Rounds for R8 {
+    const COUNT: usize = 4;
+}
+
+/// 12 rounds
+#[derive(Clone, Copy, Debug)]
+pub struct R12;
+
+impl Rounds for R12 {
+    const COUNT: usize = 6;
+}
+
+/// 20 rounds
+#[derive(Clone, Copy, Debug)]
+pub struct R20;
+
+impl Rounds for R20 {
+    const COUNT: usize = 10;
+}
+
+/// Only its contract matters: a build fails if one of these names has another number of rounds.
+#[allow(dead_code)]
+fn rounds_of_each() -> (usize, usize, usize)
+    ensures { (2 * result.0 ≡ 8) × (2 * result.1 ≡ 12) × (2 * result.2 ≡ 20) }
+{
+    (R8::COUNT, R12::COUNT, R20::COUNT)
+}

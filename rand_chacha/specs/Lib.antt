@@ -1,0 +1,81 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the generators give: the words of the ChaCha key stream for a seed and a stream, in order, as in the Rust
+-- crate `rand_chacha` 0.10.1 and `rand_core` 0.10.1.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.chacha20.specs use wide_block
+from Rattle.core.specs.Numbers.Bits use little_endian, rotate_right
+from native.List use get_or, take
+from std.List use List, [], map, ◌++◌
+from std.Path use ◌≡◌
+
+-- A generator: the rounds (as double rounds), the seed, the stream and the next word's place in it
+pub record Rng : Type 0 where
+  pub doubles : ℕ
+  pub seed : List ℕ
+  pub stream : ℕ
+  pub position : ℕ
+
+-- A stream has 2^64 blocks of 16 words, and starts again after them.
+abbrev pub period : ℕ
+period = 2 ^ 68
+
+abbrev pub new : (doubles : ℕ) (seed : List ℕ) → Rng
+new doubles seed = record { doubles = doubles; seed = seed; stream = 0; position = 0 }
+
+-- Word `p` of the stream
+abbrev pub word_at : Rng → (p : ℕ) → ℕ
+word_at r p = get_or (wide_block r.doubles r.seed r.stream (p / 16)) (p % 16) 0
+
+abbrev pub next_word : Rng → ℕ
+next_word r = word_at r r.position
+
+-- Moving by 0 leaves the generator as it is.
+abbrev pub advance : Rng → (count : ℕ) → Rng
+advance r zero = r
+advance r (suc count) = record r { position = (r.position + suc count) % period }
+
+abbrev pub seek : Rng → (word : ℕ) → Rng
+seek r word = record r { position = word % period }
+
+abbrev pub with_stream : Rng → (stream : ℕ) → Rng
+with_stream r stream = record r { stream = stream }
+
+-- Two words, the first as the lower half
+abbrev pub next_u64 : Rng → ℕ
+next_u64 r = next_word r + next_word (advance r 1) * 2 ^ 32
+
+-- The bytes of the next `count` words, the lowest byte of each first
+unfoldable pub word_bytes : Rng → (count : ℕ) → List ℕ
+word_bytes r zero = []
+word_bytes r (suc c) = word_bytes r c ++ little_endian 4 (next_word (advance r c))
+
+-- The first `n` of them, as `fill_bytes` gives them: it takes whole words, and drops the bytes left over.
+abbrev pub fill : Rng → (n : ℕ) → List ℕ
+fill r n = take n (word_bytes r ((n + 3) / 4))
+
+-- The 8 blocks from `base` on, as `Wide` holds them: row `i` has word `i` of each block.
+abbrev pub Buffered : (doubles : ℕ) (seed : List ℕ) (stream base : ℕ) (buffer : List (List ℕ)) → Type 0
+Buffered doubles seed stream base buffer =
+    (k : ℕ) → k < 8 → map (λ v. get_or v k 0) buffer ≡ wide_block doubles seed stream (base + k)
+
+-- PCG32, as `rand_core`'s `seed_from_u64` uses it
+abbrev pub pcg_step : ℕ → ℕ
+pcg_step s = (s * 0x5851f42d4c957f2d % 2 ^ 64 + 0xa17654e46fbe17f3) % 2 ^ 64
+
+abbrev pub pcg_bytes : ℕ → List ℕ
+pcg_bytes s = little_endian 4 (rotate_right 32 (bit_xor (s / 2 ^ 18) s / 2 ^ 27 % 2 ^ 32) (s / 2 ^ 59))
+
+unfoldable pub pcg_after : ℕ → (count : ℕ) → ℕ
+pcg_after s zero = s
+pcg_after s (suc c) = pcg_step (pcg_after s c)
+
+-- The bytes of the first `count` words
+unfoldable pub pcg_words : ℕ → (count : ℕ) → List ℕ
+pcg_words s zero = []
+pcg_words s (suc c) = pcg_words s c ++ pcg_bytes (pcg_after s (suc c))
+
+abbrev pub seed_of : ℕ → List ℕ
+seed_of s = pcg_words s 8

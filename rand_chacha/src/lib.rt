@@ -1,0 +1,23 @@
+// Copyright 2026 The rand_chacha-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The random number generators of the Rust crate `rand_chacha`: the ChaCha block function with 8, 12 or 20 rounds,
+//! a block counter of 64 bits, and 2^64 streams for each seed. They give the same numbers as the crate.
+//!
+//! Nothing here proves that the numbers are hard to predict, or that the code takes the same time for every seed.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod rng;
+
+pub use rng::ChaChaRng;
+
+/// ChaCha with 20 rounds
+pub type ChaCha20Rng = ChaChaRng<chacha20::R20>;
+
+/// ChaCha with 12 rounds
+pub type ChaCha12Rng = ChaChaRng<chacha20::R12>;
+
+/// ChaCha with 8 rounds
+pub type ChaCha8Rng = ChaChaRng<chacha20::R8>;

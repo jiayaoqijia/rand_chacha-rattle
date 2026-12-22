@@ -1,0 +1,99 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Laws of the words, the bytes and the buffer
+
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.chacha20.specs use wide_block
+from Rattle.rand_chacha.crate.needs use rng-impl-ChaChaRng-R-next_u32-returns-goal
+from Rattle.rand_chacha.specs use Buffered, Rng, advance, next_word, period, word_at, word_bytes
+from native.List use get_elem?, drop, drop-append, drop_of_length-le, get_or, get_or-map, length, length-append, set, take,
+    take-append_of_le, take_of_length-le
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use inl, inr, refl
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- A word of the buffer is the word of the block that it stands for.
+pub buffered-at : (r : Rng) (base at p : ℕ) (buffer : List (List ℕ))
+    → Buffered r.doubles r.seed r.stream base buffer
+    → at < 128
+    → p ≡ 16 * base + at
+    → get_or (get_or buffer (at % 16) []) (at / 16) 0 ≡ word_at r p
+buffered-at r base at p buffer held below e =
+    let block : base + at / 16 ≡ p / 16 = omega in
+    let word : at % 16 ≡ p % 16 = omega in
+    sym (get_or-map buffer [] (at % 16) (λ v. get_or v (at / 16) 0))
+    ∙ ap (λ l. get_or l (at % 16) 0) (held (at / 16) omega)
+    ∙ λ i. get_or (wide_block r.doubles r.seed r.stream (block i)) (word i) 0
+
+pub advance-advance : (r : Rng) (a b : ℕ) → advance (advance r a) (suc b) ≡ advance r (suc (a + b))
+advance-advance r zero b =
+    let e : suc b ≡ suc (0 + b) = omega in
+    λ i. record r { position = (r.position + e i) % period }
+advance-advance r (suc a) b =
+    let e : ((r.position + suc a) % period + suc b) % period ≡ (r.position + suc (suc a + b)) % period = omega in
+    λ i. record r { position = e i }
+
+pub length-word_bytes : (r : Rng) (count : ℕ) → length (word_bytes r count) ≡ 4 * count
+unfolding word_bytes
+length-word_bytes r zero = refl
+length-word_bytes r (suc c) = length-append (word_bytes r c) _ ∙ omega (length-word_bytes r c)
+
+-- Four bytes written after the first `n` of a list
+pub write4 : (front rest c : List ℕ) (n : ℕ)
+    → length front ≡ n
+    → take n (front ++ rest) ++ c ++ drop (n + 4) (front ++ rest) ≡ (front ++ c) ++ drop 4 rest
+write4 front rest c n e =
+    let kept : take n (front ++ rest) ≡ front =
+      take-append_of_le n front rest omega ∙ take_of_length-le front {i = n} omega in
+    let four : n + 4 - length front ≡ 4 = omega in
+    let left : drop (n + 4) (front ++ rest) ≡ drop 4 rest =
+      drop-append (n + 4) front rest
+      ∙ (λ i. drop_of_length-le front {i = n + 4} omega i ++ drop (four i) rest) in
+    λ i. kept i ++ c ++ left i
+
+-- A word added after `front ++ middle`
+pub snoc-move : (front middle : List ℕ) (v : ℕ) (rest : List ℕ)
+    → front ++ middle ++ v ∷ rest ≡ front ++ (middle ++ [ v ]) ++ rest
+snoc-move front middle v rest =
+    append_assoc front middle (v ∷ rest)
+    ∙ ap (λ l. front ++ l) (sym (append_assoc middle [ v ] rest))
+    ∙ sym (append_assoc front (middle ++ [ v ]) rest)
+
+-- The value that `get_elem?` finds is the one that `get_or` gives.
+pub get_or-of-some : (l : List ℕ) (n d v : ℕ) → get_elem? l n ≡ some v → get_or l n d ≡ v
+get_or-of-some [] n d v e = cc e
+get_or-of-some (x ∷ xs) zero d v e = cc e
+get_or-of-some (x ∷ xs) (suc n) d v e = get_or-of-some xs n d v e
+
+-- A value written right after a list's front
+pub set-front : (front : List ℕ) (x : ℕ) (rest : List ℕ) (v : ℕ) → set (front ++ x ∷ rest) (length front) v ≡ front ++ v ∷ rest
+set-front [] x rest v = refl
+set-front (y ∷ front) x rest v = ap (λ l. y ∷ l) (set-front front x rest v)
+
+pub rng-impl-ChaChaRng-R-next_u32-returns {𝓁} : rng-impl-ChaChaRng-R-next_u32-returns-goal {𝓁}
+rng-impl-ChaChaRng-R-next_u32-returns generics known =
+    let f = known.fields_of-self in
+    let m : Rng = record { doubles = f.doubles; seed = f.seed; stream = f.stream; position = (16 * f.base + f.index) % period } in
+    let back : word_at m m.position ≡ next_word known.args.self.old = ap next_word (sym f.is) in
+    let held = known.invariant_of-self in
+    let w = known.word-word.ensures.value in
+    elim known.if-index-eq128.branch [
+      | inl way ↦
+        let added = way.wrapping_add-base in
+        let p : m.position ≡ 16 * added.result + 0 =
+          omega (way.if-index-eq128.is, added.ensures.low_bits, added.range, held.aligned, known.ranges-fields_of-self.self-base) in
+        w ∙ (λ i. get_or (get_or (way.self-buffer-is i) (way.self-index-is i % 16) []) (way.self-index-is i / 16) 0)
+        ∙ buffered-at m added.result 0 m.position way.new-buffer.result way.new-buffer.ensures.value omega p
+        ∙ back
+      | inr way ↦
+        let below : f.index < 128 = omega (held.index_fits, way.if-index-eq128.is) in
+        let p : m.position ≡ 16 * f.base + f.index = omega (below, held.aligned, known.ranges-fields_of-self.self-base) in
+        w ∙ (λ i. get_or (get_or (way.self-buffer-is i) (way.self-index-is i % 16) []) (way.self-index-is i / 16) 0)
+        ∙ buffered-at m f.base f.index m.position f.buffer (held.buffered below) below p
+        ∙ back
+    ]

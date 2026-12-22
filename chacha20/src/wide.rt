@@ -1,0 +1,61 @@
+// Copyright 2026 The rand_chacha-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Eight blocks at once, with a block counter of 64 bits and a stream number, for `rand_chacha`.
+
+use crate::eight::eight_blocks;
+use crate::state::start;
+use std::marker::Model;
+use std::simd::u32x8;
+
+ghost { from native.List use get_or };
+ghost { from std.List use map };
+
+/// Eight blocks of the key stream that follow each other. Row `i` has word `i` of each block, so a contract sees it as
+/// 16 lists of 8 words.
+#[derive(Clone, Copy)]
+pub struct Wide {
+    rows: [u32x8; 16],
+}
+
+impl Model for Wide {
+    ghost Value = { List (List ℕ) };
+    ghost Wide = { λ rows. rows };
+}
+
+impl Wide {
+    /// Rows of zeros, for a buffer that holds nothing yet
+    #[inline(always)]
+    pub fn empty() -> Wide {
+        Wide { rows: [u32x8::splat(0); 16] }
+    }
+
+    /// The blocks `count` to `count + 7`, for a key and a stream, with `doubles` double rounds.
+    #[inline(always)]
+    pub fn new(key: &[u8; 32], stream: u64, count: u64, doubles: usize) -> Wide
+        requires { count % 8 ≡ 0 }
+        ensures {
+            (k : ℕ) → k < 8 → map (λ v. get_or v k 0) result ≡ specs.wide_block doubles key.now stream (count + k)
+        }
+    {
+        let mut from = start(key, &[0; 12]);
+        from.w13 = (count >> 32) as u32;
+        from.w14 = (stream % 0x1_0000_0000) as u32;
+        from.w15 = (stream >> 32) as u32;
+        let s = eight_blocks(&from, (count % 0x1_0000_0000) as u32, doubles);
+        Wide {
+            rows: [
+                s.w0, s.w1, s.w2, s.w3, s.w4, s.w5, s.w6, s.w7, s.w8, s.w9, s.w10, s.w11, s.w12, s.w13, s.w14, s.w15,
+            ],
+        }
+    }
+
+    /// Word `at % 16` of block `at / 16`
+    #[inline(always)]
+    pub fn word(&self, at: usize) -> u32
+        requires { at < 128 }
+        ensures { result ≡ get_or (get_or self.now (at % 16) []) (at / 16) 0 }
+    {
+        self.rows[at % 16][at / 16]
+    }
+}

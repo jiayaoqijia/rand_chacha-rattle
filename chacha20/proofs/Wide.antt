@@ -1,0 +1,46 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The eight blocks of `Wide`, with a counter of 64 bits
+
+from RattleGenerated.Prelude use ThisTarget
+mod Wide ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.chacha20.crate.needs use wide-impl-Wide-new-returns-goal, wide-impl-Wide-word-returns-goal
+from Rattle.chacha20.specs use block_words, lane_of, state_in, wide_from, words_of
+from native.List use get_elem?, get_or, replicate
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The value that `get_elem?` finds is the one that `get_or` gives.
+pub get_or-of-some : {A : Type 0} (l : List A) (n : ℕ) (d v : A) → get_elem? l n ≡ some v → get_or l n d ≡ v
+get_or-of-some [] n d v e = cc e
+get_or-of-some (x ∷ xs) zero d v e = cc e
+get_or-of-some (x ∷ xs) (suc n) d v e = get_or-of-some xs n d v e
+
+pub wide-impl-Wide-word-returns {𝓁} : wide-impl-Wide-word-returns-goal {𝓁}
+wide-impl-Wide-word-returns known =
+    let at = known.args.at in
+    let rows = known.fields_of-self.rows in
+    let row : get_or rows (at % 16) [] ≡ known.element-self-rows.value =
+      get_or-of-some rows (at % 16) [] known.element-self-rows.value known.element-self-rows.is in
+    sym (ap (λ it. get_or (get_or it (at % 16) []) (at / 16) 0) known.fields_of-self.is
+      ∙ ap (λ it. get_or it (at / 16) 0) row
+      ∙ get_or-of-some known.element-self-rows.value (at / 16) 0 known.index-rows.result.now
+          known.index-rows.ensures.value)
+
+pub wide-impl-Wide-new-returns {𝓁} : wide-impl-Wide-new-returns-goal {𝓁}
+unfolding map replicate
+wide-impl-Wide-new-returns known k below =
+    let count = known.args.count in
+    let stream = known.args.stream in
+    let high : count / 2 ^ 32 ≡ (count + k) / 2 ^ 32 = omega (known.requires, below) in
+    let low : (count % 2 ^ 32 + k) % 2 ^ 32 ≡ (count + k) % 2 ^ 32 = omega in
+    let start_is = sym known.fields_of-from.is ∙ known.start-from.ensures.value in
+    let s = known.eight_blocks-s.result in
+    ap (λ it. words_of (state_in lane_of it k)) (sym known.fields_of-s.is)
+    ∙ ap words_of (known.eight_blocks-s.ensures.value k below)
+    ∙ λ i. words_of (block_words known.args.doubles
+        (record (start_is i) { w13 = high i; w14 = stream % 2 ^ 32; w15 = stream / 2 ^ 32 }) (low i))

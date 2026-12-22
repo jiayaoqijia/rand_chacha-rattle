@@ -1,0 +1,40 @@
+// Copyright 2026 The chacha20-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The stream cipher ChaCha20 of RFC 8439, and its relatives with fewer rounds and with longer nonces.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod cipher;
+mod eight;
+mod extended;
+mod rounds;
+mod state;
+mod two;
+mod vector;
+mod wide;
+mod xor;
+
+pub use cipher::{ChaCha, StreamCipherError};
+pub use extended::hchacha;
+pub use rounds::{R8, R12, R20, Rounds};
+pub use wide::Wide;
+
+/// ChaCha20 as in RFC 8439, with 20 rounds and a nonce of 12 bytes.
+pub type ChaCha20 = ChaCha<R20, 12>;
+
+/// The same with 12 rounds
+pub type ChaCha12 = ChaCha<R12, 12>;
+
+/// The same with 8 rounds
+pub type ChaCha8 = ChaCha<R8, 12>;
+
+/// ChaCha20 with a nonce of 24 bytes, as in draft-irtf-cfrg-xchacha-03
+pub type XChaCha20 = ChaCha<R20, 24>;
+
+/// The same with 12 rounds
+pub type XChaCha12 = ChaCha<R12, 24>;
+
+/// The same with 8 rounds
+pub type XChaCha8 = ChaCha<R8, 24>;

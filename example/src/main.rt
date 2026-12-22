@@ -1,0 +1,86 @@
+// Copyright 2026 The rand_chacha-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Draws numbers from the generators, checks them against the known answers of the ChaCha draft, and proves that a
+//! generator gives the same numbers again from the same place.
+
+#![targets("x86_64-linux")]
+
+use rand_chacha::{ChaCha8Rng, ChaCha12Rng, ChaCha20Rng};
+
+/// Draws a number, goes back to the start and draws again. The contract says that both are the same, whatever seed.
+#[total]
+pub fn replay(seed: [u8; 32]) -> bool
+    ensures { result ≡ true }
+{
+    let mut rng = ChaCha20Rng::from_seed(seed);
+    let first = rng.next_u64();
+    rng.set_word_pos(0);
+    let again = rng.next_u64();
+    first == again
+}
+
+#[unconfined]
+fn print_words(name: &str, words: &[u32]) {
+    print!("{}", name);
+    for word in words {
+        print!(" {:08x}", word);
+    }
+    println!("");
+}
+
+/// The example of README.md
+#[unconfined]
+fn readme() {
+    let mut rng = ChaCha20Rng::seed_from_u64(42); // for tests: a real seed has 32 random bytes
+    let dice = rng.next_u32() % 6 + 1;
+    let mut bytes = [0u8; 10];
+    rng.fill_bytes(&mut bytes);
+
+    // Each seed has 2^64 streams, and each stream can be read from any place.
+    let mut other = ChaCha20Rng::seed_from_u64(42);
+    other.set_stream(7);
+    other.set_word_pos(rng.get_word_pos());
+    assert!(other.get_word_pos() == 4);
+    other.set_stream(0);
+    assert!(other.next_u64() == rng.next_u64());
+    println!("README: rolled {}, then {} bytes", dice, bytes.len());
+}
+
+#[unconfined]
+fn main() {
+    readme();
+    // draft-nir-cfrg-chacha20-poly1305-04, test vectors 1 and 2: the seed of zeros
+    let mut rng = ChaCha20Rng::from_seed([0; 32]);
+    let mut words = [0u32; 16];
+    for i in 0..16 {
+        words[i] = rng.next_u32();
+    }
+    print_words("ChaCha20, block 0:", &words[..4]);
+    assert!(words[0] == 0xade0b876 && words[1] == 0x903df1a0 && words[15] == 0x8665eeb2);
+    for i in 0..16 {
+        words[i] = rng.next_u32();
+    }
+    assert!(words[0] == 0xbee7079f && words[15] == 0x6f4d794b);
+
+    // Test vector 5: the nonce goes into the stream
+    let mut rng = ChaCha20Rng::from_seed([0; 32]);
+    rng.set_stream(2 << 56);
+    for i in 0..16 {
+        words[i] = rng.next_u32();
+    }
+    print_words("ChaCha20, stream 2^57:", &words[..4]);
+    assert!(words[0] == 0x374dc6c2 && words[15] == 0x6ded1b53);
+
+    // A stream starts again after 2^68 words.
+    let mut rng = ChaCha8Rng::from_seed([1; 32]);
+    let start = rng.next_u64();
+    rng.set_word_pos((1 << 68) - 2);
+    rng.next_u32();
+    rng.next_u32();
+    assert!(rng.get_word_pos() == 0);
+    assert!(rng.next_u64() == start);
+    let mut twelve = ChaCha12Rng::from_seed([1; 32]);
+    println!("ChaCha8 and ChaCha12 differ: {}", twelve.next_u64() != start);
+    println!("replay: {}", replay([3; 32]));
+}

@@ -1,0 +1,51 @@
+-- Copyright 2026 The chacha20-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Laws for proofs about programs that use the cipher.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.chacha20.specs.ChaCha use Words, encrypt, key_byte
+from native.Bits use bit_xor_cancel_right
+from native.List use get_or, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- The cut between two pieces makes no difference.
+pub encrypt-append : (doubles : ℕ) (from : Words) (position : ℕ) (xs ys : List ℕ)
+    → encrypt doubles from position (xs ++ ys)
+      ≡ encrypt doubles from position xs ++ encrypt doubles from (position + length xs) ys
+unfolding encrypt
+encrypt-append doubles from position [] ys =
+    let place : position ≡ position + 0 = omega in ap (λ p. encrypt doubles from p ys) place
+encrypt-append doubles from position (x ∷ xs) ys =
+    let place : suc position + length xs ≡ position + suc (length xs) = omega in
+    ap (λ rest. bit_xor x (key_byte doubles from position) ∷ rest)
+      (encrypt-append doubles from (suc position) xs ys
+        ∙ ap (λ p. encrypt doubles from (suc position) xs ++ encrypt doubles from p ys) place)
+
+-- Decryption is encryption once more.
+pub encrypt-twice : (doubles : ℕ) (from : Words) (position : ℕ) (xs : List ℕ)
+    → encrypt doubles from position (encrypt doubles from position xs) ≡ xs
+unfolding encrypt
+encrypt-twice doubles from position [] = refl
+encrypt-twice doubles from position (x ∷ xs) =
+    λ i. bit_xor_cancel_right x (key_byte doubles from position) i ∷ encrypt-twice doubles from (suc position) xs i
+
+-- Each byte depends only on its own place in the key stream.
+pub encrypt-at : (doubles : ℕ) (from : Words) (position : ℕ) (xs : List ℕ) (i : ℕ)
+    → i < length xs
+    → get_or (encrypt doubles from position xs) i 0 ≡ bit_xor (get_or xs i 0) (key_byte doubles from (position + i))
+unfolding encrypt
+encrypt-at doubles from position [] i inside = absurd omega
+encrypt-at doubles from position (x ∷ xs) zero inside =
+    let here : position ≡ position + 0 = omega in ap (λ p. bit_xor x (key_byte doubles from p)) here
+encrypt-at doubles from position (x ∷ xs) (suc i) inside =
+    let here : suc position + i ≡ position + suc i = omega in
+    encrypt-at doubles from (suc position) xs i omega
+    ∙ ap (λ p. bit_xor (get_or xs i 0) (key_byte doubles from p)) here
+
+pub length-encrypt : (doubles : ℕ) (from : Words) (position : ℕ) (xs : List ℕ)
+    → length (encrypt doubles from position xs) ≡ length xs
+unfolding encrypt
+length-encrypt doubles from position [] = refl
+length-encrypt doubles from position (x ∷ xs) = ap suc (length-encrypt doubles from (suc position) xs)

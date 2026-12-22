@@ -1,0 +1,27 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- ChaCha with a block counter of 64 bits in words 12 and 13 and a stream number of 64 bits in words 14 and 15, as in
+-- Bernstein's first description of ChaCha and in the Rust crate `rand_chacha`. The block function is the RFC's.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌^◌
+from Rattle.chacha20.specs.ChaCha use Sixteen, Words, block_words, start
+from native.List use replicate
+from std.List use List, [], ◌∷◌
+
+-- The first state of a key and a stream, with `high` as the upper word of the counter. Block `count` puts the lower
+-- word in word 12.
+abbrev pub wide_from : (key : List ℕ) (stream high : ℕ) → Words
+wide_from key stream high =
+    record (start key (replicate 12 0)) { w13 = high; w14 = stream % 2 ^ 32; w15 = stream / 2 ^ 32 }
+
+-- The 16 values, in order
+abbrev pub words_of : {A : Type 0} → Sixteen A → List A
+words_of s =
+    s.w0 ∷ s.w1 ∷ s.w2 ∷ s.w3 ∷ s.w4 ∷ s.w5 ∷ s.w6 ∷ s.w7 ∷ s.w8 ∷ s.w9 ∷ s.w10 ∷ s.w11 ∷ s.w12 ∷ s.w13 ∷ s.w14
+    ∷ s.w15 ∷ []
+
+-- The 16 words of block `count`, for a counter of 64 bits
+abbrev pub wide_block : (doubles : ℕ) (key : List ℕ) (stream count : ℕ) → List ℕ
+wide_block doubles key stream count =
+    words_of (block_words doubles (wide_from key stream (count / 2 ^ 32)) (count % 2 ^ 32))

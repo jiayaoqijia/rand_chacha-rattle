@@ -1,0 +1,202 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The loops of `seed_from_u64` and `fill_bytes`
+
+from RattleGenerated.Prelude use ThisTarget
+mod Bytes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.rand_chacha.crate.needs use
+    rng-impl-ChaChaRng-R-fill_bytes-loop-i-init-goal,
+    rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved-goal,
+    rng-impl-ChaChaRng-R-fill_bytes-loop-j-init-goal,
+    rng-impl-ChaChaRng-R-fill_bytes-loop-j-preserved-goal,
+    rng-impl-ChaChaRng-R-fill_bytes-returns-clause-bytes-goal,
+    rng-impl-ChaChaRng-R-seed_from_u64-loop-i-init-goal,
+    rng-impl-ChaChaRng-R-seed_from_u64-loop-i-preserved-goal,
+    rng-impl-ChaChaRng-R-seed_from_u64-returns-goal
+from Rattle.rand_chacha.crate.proofs.Words use
+    advance-advance, get_or-of-some, length-word_bytes, set-front, snoc-move, write4
+from Rattle.rand_chacha.specs use advance, new, next_word, pcg_after, pcg_bytes, pcg_step, pcg_words, word_bytes
+from RattleGenerated.Prelude use inl, inr, refl
+from RattleLanguage.Target use address_space
+from native.List use
+    drop, drop-drop, drop-eq-get_or-cons, drop-replicate, drop_of_length-le, get_or, length, length-append,
+    length-set, length-take_of_le, replicate, set, take, take-append, take-suc, take_of_length-le
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub length-pcg_words : (s count : ℕ) → length (pcg_words s count) ≡ 4 * count
+unfolding pcg_words
+length-pcg_words s zero = refl
+length-pcg_words s (suc c) = length-append (pcg_words s c) _ ∙ omega (length-pcg_words s c)
+
+pub rng-impl-ChaChaRng-R-seed_from_u64-loop-i-init {𝓁} : rng-impl-ChaChaRng-R-seed_from_u64-loop-i-init-goal {𝓁}
+unfolding pcg_after pcg_words
+rng-impl-ChaChaRng-R-seed_from_u64-loop-i-init generics known = (omega, refl, refl)
+
+pub rng-impl-ChaChaRng-R-seed_from_u64-loop-i-preserved {𝓁}
+    : rng-impl-ChaChaRng-R-seed_from_u64-loop-i-preserved-goal {𝓁}
+unfolding pcg_after pcg_words
+rng-impl-ChaChaRng-R-seed_from_u64-loop-i-preserved generics known =
+    let i = known.loop-i.i in
+    let state = known.args.state in
+    let held = known.loop-i.invariant in
+    let inside : i < 8 = known.loop-i-test.is in
+    let next : (i + 1) % address_space known.target ≡ suc i =
+      ap (λ width. (i + 1) % width) known.wide_words.address_space ∙ omega only inside in
+    let s : known.borrow-pcg32.new ≡ pcg_after state (suc i) =
+      known.pcg32-bytes.ensures.state ∙ ap pcg_step held.1 in
+    let bytes : known.chunk_at_mut.result.new ≡ pcg_bytes (pcg_after state (suc i)) =
+      known.end-value ∙ known.pcg32-bytes.ensures.bytes ∙ ap pcg_bytes s in
+    let four : length known.chunk_at_mut.result.new ≡ 4 = ap length known.end-value ∙ known.pcg32-bytes.range-length in
+    let zeros : drop 4 (replicate (32 - 4 * i) 0) ≡ replicate (32 - 4 * suc i) 0 =
+      drop-replicate 4 (32 - 4 * i) 0 ∙ ap (λ n. replicate n 0) (omega only inside) in
+    let seed : known.borrow-chunk_at_mut.new ≡ pcg_words state (suc i) ++ replicate (32 - 4 * suc i) 0 =
+      known.chunk_at_mut.ensures.after four
+      ∙ (λ k. take (4 * i) (held.2 k) ++ bytes k ++ drop (4 * i + 4) (held.2 k))
+      ∙ write4 (pcg_words state i) (replicate (32 - 4 * i) 0) (pcg_bytes (pcg_after state (suc i))) (4 * i)
+          (length-pcg_words state i)
+      ∙ ap (λ l. pcg_words state (suc i) ++ l) zeros in
+    (omega (next, inside),
+     s ∙ ap (pcg_after state) (sym next),
+     seed ∙ (λ k. pcg_words state (sym next k) ++ replicate (32 - 4 * sym next k) 0))
+
+pub rng-impl-ChaChaRng-R-seed_from_u64-returns {𝓁} : rng-impl-ChaChaRng-R-seed_from_u64-returns-goal {𝓁}
+unfolding replicate pcg_words
+rng-impl-ChaChaRng-R-seed_from_u64-returns generics known =
+    let held = known.loop-i.invariant in
+    let eight : known.loop-i.i ≡ 8 = omega (held.0, known.loop-i-test.is) in
+    known.from_seed.ensures.value
+    ∙ ap (new generics.R-Rounds.COUNT)
+        (held.2
+         ∙ (λ k. pcg_words known.args.state (eight k) ++ replicate (32 - 4 * eight k) 0)
+         ∙ append-nil (pcg_words known.args.state 8))
+
+pub rng-impl-ChaChaRng-R-fill_bytes-loop-i-init {𝓁} : rng-impl-ChaChaRng-R-fill_bytes-loop-i-init-goal {𝓁}
+unfolding word_bytes
+rng-impl-ChaChaRng-R-fill_bytes-loop-i-init generics known =
+    let len = known.len-len.ensures.value in
+    (len, known.full.is, omega, sym len, refl, refl)
+
+pub rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved {𝓁}
+    : rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved-goal {𝓁}
+unfolding word_bytes
+rng-impl-ChaChaRng-R-fill_bytes-loop-i-preserved generics known =
+    let i = known.loop-i.i in
+    let r = known.args.self.old in
+    let d = known.args.dest.old in
+    let held = known.loop-i.invariant in
+    let inside : i < known.full.result = known.loop-i-test.is in
+    let next : (i + 1) % address_space known.target ≡ suc i =
+      ap (λ width. (i + 1) % width) known.wide_words.address_space
+      ∙ omega only (inside, known.full.range, known.wide_words.address_space) in
+    let word : known.next_u32.result ≡ next_word (advance r i) =
+      known.next_u32.ensures.value ∙ ap next_word held.4 in
+    let bytes : known.chunk_at_mut.result.new ≡ little_endian 4 (next_word (advance r i)) =
+      known.end-value ∙ known.to_le_bytes-bytes.ensures.value ∙ ap (little_endian 4) word in
+    let four : length known.chunk_at_mut.result.new ≡ 4 = ap length bytes in
+    let self : known.borrow-next_u32.new ≡ advance r (suc i) =
+      let zero_more : i + 0 ≡ i = omega in
+      known.next_u32.ensures.next ∙ ap (λ x. advance x 1) held.4 ∙ advance-advance r i 0
+      ∙ ap (λ n. advance r (suc n)) zero_more in
+    let dest : known.borrow-chunk_at_mut.new ≡ word_bytes r (suc i) ++ drop (4 * suc i) d =
+      known.chunk_at_mut.ensures.after four
+      ∙ (λ k. take (4 * i) (held.5 k) ++ bytes k ++ drop (4 * i + 4) (held.5 k))
+      ∙ write4 (word_bytes r i) (drop (4 * i) d) (little_endian 4 (next_word (advance r i))) (4 * i)
+          (length-word_bytes r i)
+      ∙ ap (λ l. word_bytes r (suc i) ++ l) (drop-drop 4 (4 * i) d ∙ ap (λ n. drop n d) (omega)) in
+    (held.0, held.1, omega (next, inside), known.borrow-chunk_at_mut.length ∙ held.3,
+     self ∙ ap (advance r) (sym next),
+     dest ∙ (λ k. word_bytes r (sym next k) ++ drop (4 * sym next k) d))
+
+pub rng-impl-ChaChaRng-R-fill_bytes-loop-j-init {𝓁} : rng-impl-ChaChaRng-R-fill_bytes-loop-j-init-goal {𝓁}
+rng-impl-ChaChaRng-R-fill_bytes-loop-j-init generics known =
+    let r = known.args.self.old in
+    let d = known.args.dest.old in
+    let held = known.loop-i.invariant in
+    let full = known.full.result in
+    let done : known.loop-i.i ≡ full = omega (held.2, known.loop-i-test.is) in
+    let last : known.to_le_bytes-last.result ≡ little_endian 4 (next_word (advance r full)) =
+      known.to_le_bytes-last.ensures.value
+      ∙ ap (little_endian 4) (known.next_u32-then-rest-gt0.ensures.value ∙ ap next_word (held.4 ∙ ap (advance r) done)) in
+    let at0 : 4 * known.loop-i.i ≡ known.at.result + 0 = omega (done, known.at.is) in
+    (held.0, held.1, known.rest.is, known.at.is, omega, held.3, last,
+     held.5 ∙ (λ k. word_bytes r (done k) ++ drop (at0 k) d)
+     ∙ ap (λ l. l ++ drop (known.at.result + 0) d) (sym (append-nil (word_bytes r full))))
+
+pub rng-impl-ChaChaRng-R-fill_bytes-loop-j-preserved {𝓁}
+    : rng-impl-ChaChaRng-R-fill_bytes-loop-j-preserved-goal {𝓁}
+rng-impl-ChaChaRng-R-fill_bytes-loop-j-preserved generics known =
+    let r = known.args.self.old in
+    let d = known.args.dest.old in
+    let held = known.loop-j.invariant in
+    let j = known.loop-j.j in
+    let at = known.at.result in
+    let full = known.full.result in
+    let lst = known.to_le_bytes-last.result in
+    let v = known.element-last.value in
+    let inside : j < known.rest.result = known.loop-j-test.is in
+    let next : (j + 1) % address_space known.target ≡ suc j =
+      ap (λ width. (j + 1) % width) known.wide_words.address_space ∙ omega only (inside, known.rest.range,
+        known.wide_words.address_space) in
+    let four : length lst ≡ 4 = ap length held.6 in
+    let front = word_bytes r full ++ take j lst in
+    let below : at + j < length d = omega (held.0, held.1, held.2, held.3, inside) in
+    let lengths : length front ≡ at + j =
+      length-append (word_bytes r full) (take j lst)
+      ∙ omega (length-word_bytes r full, length-take_of_le j lst (omega (four, inside)), held.3) in
+    let got : get_or lst j 0 ≡ v = get_or-of-some lst j 0 v known.element-last.is in
+    let grown : take j lst ++ [ v ] ≡ take (suc j) lst =
+      ap (λ x. take j lst ++ [ x ]) (sym got) ∙ sym (take-suc lst j 0 (omega (four, inside))) in
+    let after : suc (at + j) ≡ at + suc j = omega in
+    let dest : set known.loop-j.dest (at + j) v ≡ word_bytes r full ++ take (suc j) lst ++ drop (at + suc j) d =
+      ap (λ l. set l (at + j) v) (held.7 ∙ ap (λ l. front ++ l) (drop-eq-get_or-cons d (at + j) 0 below))
+      ∙ ap (λ n. set (front ++ get_or d (at + j) 0 ∷ drop (suc (at + j)) d) n v) (sym lengths)
+      ∙ set-front front (get_or d (at + j) 0) (drop (suc (at + j)) d) v
+      ∙ snoc-move (word_bytes r full) (take j lst) v (drop (suc (at + j)) d)
+      ∙ (λ k. word_bytes r full ++ grown k ++ drop (after k) d) in
+    (held.0, held.1, held.2, held.3, omega (next, inside),
+     length-set known.loop-j.dest (at + j) v ∙ held.5, held.6,
+     dest ∙ (λ k. word_bytes r full ++ take (sym next k) lst ++ drop (at + sym next k) d))
+
+pub rng-impl-ChaChaRng-R-fill_bytes-returns-clause-bytes {𝓁}
+    : rng-impl-ChaChaRng-R-fill_bytes-returns-clause-bytes-goal {𝓁}
+unfolding word_bytes
+rng-impl-ChaChaRng-R-fill_bytes-returns-clause-bytes generics known =
+    let r = known.args.self.old in
+    let d = known.args.dest.old in
+    let len : known.len-len.result ≡ length d = known.len-len.ensures.value in
+    let held = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let full = known.full.result in
+    let done : i ≡ full = omega (held.2, known.loop-i-test.is) in
+    known.end-dest ∙ elim known.if-rest-gt0.branch [
+      | inl way ↦
+        let hj = way.loop-j.invariant in
+        let lst = way.to_le_bytes-last.result in
+        let w = word_bytes r full in
+        let jd : way.loop-j.j ≡ known.rest.result = omega (hj.4, way.loop-j-test.is) in
+        let up : (length d + 3) / 4 ≡ suc full = omega (len, known.full.is, known.rest.is, way.if-rest-gt0.is) in
+        let gone : drop (way.at.result + way.loop-j.j) d ≡ [] =
+          drop_of_length-le d {i = way.at.result + way.loop-j.j} (omega (hj.0, hj.1, hj.2, hj.3, jd)) in
+        let lw : length w ≡ 4 * full = length-word_bytes r full in
+        let e : length d - length w ≡ known.rest.result = omega (lw, len, known.full.is, known.rest.is) in
+        way.dest-is ∙ hj.7
+        ∙ (λ k. w ++ take (jd k) lst ++ gone k) ∙ append-nil (w ++ take known.rest.result lst)
+        ∙ sym (ap (λ n. take (length d) (word_bytes r n)) up
+          ∙ ap (λ l. take (length d) (w ++ l)) (sym hj.6)
+          ∙ take-append (length d) w lst
+          ∙ (λ k. take_of_length-le w {i = length d} (omega (lw, len, known.full.is)) k ++ take (e k) lst))
+      | inr way ↦
+        let w = word_bytes r i in
+        let lw : length w ≡ 4 * i = length-word_bytes r i in
+        let same : (length d + 3) / 4 ≡ i = omega (len, done, known.full.is, known.rest.is, way.if-rest-gt0.is) in
+        let gone : drop (4 * i) d ≡ [] =
+          drop_of_length-le d {i = 4 * i} (omega (len, done, known.full.is, known.rest.is, way.if-rest-gt0.is)) in
+        way.dest-is ∙ held.5 ∙ ap (λ l. w ++ l) gone ∙ append-nil w
+        ∙ sym (ap (λ n. take (length d) (word_bytes r n)) same
+          ∙ take_of_length-le w {i = length d} (omega (lw, len, done, known.full.is, known.rest.is, way.if-rest-gt0.is)))
+    ]

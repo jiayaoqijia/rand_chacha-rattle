@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "rand_chacha",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//chacha20",
+        "@rattle//library/std",
+    ],
+)

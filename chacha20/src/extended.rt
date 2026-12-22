@@ -1,0 +1,33 @@
+// Copyright 2026 The chacha20-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A nonce of 24 bytes, as in draft-irtf-cfrg-xchacha-03.
+
+use crate::cipher::ChaCha;
+use crate::rounds::Rounds;
+use crate::state::{start, word};
+use crate::two::{double_rounds, paired};
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use std::simd::ToBytes;
+
+/// A key from a key and 16 bytes, by the rounds of `R`: section 2.2 of the draft.
+pub fn hchacha<R: Rounds>(key: &[u8; 32], input: &[u8; 16]) -> [u8; 32]
+    ensures { result ≡ specs.hchacha R-Rounds.COUNT key.now input.now }
+{
+    let from = start(key, &copy_chunk_at::<u8, 12>(input, 4));
+    let first = word(input, 0);
+    let s = double_rounds(paired(&from, first, first), R::COUNT);
+    s.a.shuffle(s.d, [0, 1, 2, 3, 8, 9, 10, 11]).to_le_bytes().to_array()
+}
+
+impl<R: Rounds> ChaCha<R, 24> {
+    /// The cipher of section 2.3 of the draft, at block 0. A nonce must not come twice with the same key, and is long
+    /// enough to be picked at random.
+    pub fn new(key: &[u8; 32], nonce: &[u8; 24]) -> ChaCha<R, 24>
+        ensures { result ≡ specs.new_extended R-Rounds.COUNT key.now nonce.now }
+    {
+        let mut last = [0; 12];
+        *chunk_at_mut::<u8, 8>(&mut last, 4) = copy_chunk_at::<u8, 8>(nonce, 16);
+        ChaCha::at_start(start(&hchacha::<R>(key, &copy_chunk_at::<u8, 16>(nonce, 0)), &last))
+    }
+}

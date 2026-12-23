@@ -1,0 +1,9 @@
+-- Copyright 2026 The rand_chacha-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The theorems that other crates may import, over the definitions of specs/Lib.antt. No contract rests on them.
+
+-- Laws of the words, the bytes and the buffer: `advance-advance`, `length-word_bytes`, `buffered-at` and others.
+pub mod Words
+-- The words from a block's start on are the bytes of whole blocks: `word_bytes-split`, `word_bytes-blocks`.
+pub mod Blocks

@@ -5,5 +5,21 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use fill_then_draw-returns-goal
+from Rattle.rand_chacha.specs.Lemmas.Words use advance-advance
+from Rattle.rand_chacha.specs use advance
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌/◌
+from RattleGenerated.Prelude use length
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+-- Two moves of the generator are one, by the library's theorem.
+pub fill_then_draw-returns {𝓁} : fill_then_draw-returns-goal {𝓁}
+fill_then_draw-returns known =
+    let k = (length known.args.dest.old + 3) / 4 in
+    let one : suc (k + 0) ≡ 1 + k = omega in
+    known.next_u32.ensures.next
+    ∙ ap (λ r. advance r 1) known.fill_bytes.ensures.next
+    ∙ advance-advance known.args.rng.old k 0
+    ∙ ap (advance known.args.rng.old) one
 
 pub ruleset default_tactic = (auto)

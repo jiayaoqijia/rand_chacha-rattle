@@ -17,11 +17,11 @@ from Rattle.rand_chacha.crate.needs use
     rng-impl-ChaChaRng-R-seed_from_u64-loop-i-init-goal,
     rng-impl-ChaChaRng-R-seed_from_u64-loop-i-preserved-goal,
     rng-impl-ChaChaRng-R-seed_from_u64-returns-goal
-from Rattle.rand_chacha.crate.proofs.Words use
+from Rattle.rand_chacha.specs.Lemmas.Words use
     advance-advance, get_or-of-some, length-word_bytes, set-front, snoc-move, write4
 from Rattle.chacha20.specs.Lemmas use put-after
 from Rattle.chacha20.specs.Wide use blocks_bytes, wide_bytes
-from Rattle.rand_chacha.crate.proofs.Blocks use word_bytes-blocks, word_bytes-split
+from Rattle.rand_chacha.specs.Lemmas.Blocks use word_bytes-blocks, word_bytes-split
 from Rattle.rand_chacha.specs use Rng, advance, new, period, next_word, pcg_after, pcg_bytes, pcg_step, pcg_words, word_bytes
 from RattleGenerated.Prelude use inl, inr, refl
 from RattleLanguage.Target use address_space

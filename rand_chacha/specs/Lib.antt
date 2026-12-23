@@ -4,6 +4,8 @@
 -- What the generators give: the words of the ChaCha key stream for a seed and a stream, in order, as in the Rust
 -- crate `rand_chacha` 0.10.1 and `rand_core` 0.10.1.
 
+pub mod Lemmas
+
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.chacha20.specs use wide_block
 from Rattle.core.specs.Numbers.Bits use little_endian, rotate_right

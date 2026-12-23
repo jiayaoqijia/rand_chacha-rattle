@@ -32,6 +32,17 @@ pub fn twins(seed: [u8; 32]) -> bool
     rng.next_u64() == copy.next_u64()
 }
 
+ghost { from Rattle.rand_chacha.specs use advance };
+
+/// Fills a buffer and then draws a word. The generator moves by the words of the buffer and one more: the proof
+/// cites the library's theorem `advance-advance`.
+pub fn fill_then_draw(rng: &mut ChaCha20Rng, dest: &mut [u8]) -> u32
+    ensures { rng.new ≡ advance rng.old (1 + (length dest.old + 3) / 4) }
+{
+    rng.fill_bytes(dest);
+    rng.next_u32()
+}
+
 /// A die, for any generator of `rand_core`
 fn roll<R: Rng>(rng: &mut R) -> u32 {
     rng.next_u32() % 6 + 1
@@ -79,6 +90,9 @@ fn main() {
         words[i] = rng.next_u32();
     }
     assert!(words[0] == 0xbee7079f && words[15] == 0x6f4d794b);
+    let mut bytes = [0u8; 8];
+    fill_then_draw(&mut rng, &mut bytes);
+    assert!(rng.get_word_pos() == 35);
 
     // Test vector 5: the nonce goes into the stream
     let mut rng = ChaCha20Rng::from_seed([0; 32]);

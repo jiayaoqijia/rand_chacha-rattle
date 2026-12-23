@@ -342,7 +342,7 @@ help with the language and its proofs, so install them too.
 
 | Folder | Contents |
 |:--|:--|
-| [`rand_chacha`](rand_chacha) | The generators, with their contracts, definitions and proofs |
+| [`rand_chacha`](rand_chacha) | The generators, with their contracts, definitions and proofs, and in `rand_chacha/lemmas` the laws that other crates import as `Rattle.rand_chacha.specs.Lemmas.Words` and `.Blocks` |
 | [`chacha20`](chacha20) | The ChaCha block function, eight blocks at a time |
 | [`rand_core`](rand_core) | The traits of `rand_core`, from rand_core-rattle |
 | [`example`](example) | A small program with a contract and its proof, to start from |

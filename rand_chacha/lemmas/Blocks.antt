@@ -3,15 +3,12 @@
 
 -- The words from a block's start on are the bytes of whole blocks, as `fill_bytes` writes them.
 
-from RattleGenerated.Prelude use ThisTarget
-mod Blocks ⦃this_target : ThisTarget⦄ where
-
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.chacha20.specs.ChaCha use Words, serialize
 from Rattle.chacha20.specs.Wide use blocks_bytes, wide_block, wide_bytes, words_of
 from Rattle.chacha20.specs.Lemmas use blocks_bytes-same
 from Rattle.core.specs.Numbers.Bits use little_endian
-from Rattle.rand_chacha.crate.proofs.Words use advance-advance
+from Rattle.rand_chacha.specs.Lemmas.Words use advance-advance
 from Rattle.rand_chacha.specs use Rng, advance, next_word, period, word_bytes
 from RattleGenerated.Prelude use refl
 from native.List use get_or

@@ -94,10 +94,11 @@ Through the traits, `R-TryRng.gives_u32 before value after` is
 above. `SeedableRng<32>`'s `seeded seed made` is `made ≡ new doubles seed`. `clone` gives `result ≡ self.now`, and `==`
 is `same`, which compares `stream`, `position` and `seed`.
 
-`Rattle.rand_chacha.crate.proofs.Words` has laws such as `advance-advance` and `length-word_bytes`, and
-`Rattle.rand_chacha.crate.proofs.Blocks` has `word_bytes-split`.
+`Rattle.rand_chacha.specs.Lemmas.Words` has laws such as `advance-advance` and `length-word_bytes`, and
+`Rattle.rand_chacha.specs.Lemmas.Blocks` has `word_bytes-split`, for any crate to import.
 [`example/src/main.rt`](../../example/src/main.rt) proves that a generator gives the same number again after
-`set_word_pos(0)`, and that a clone gives the same number. The default tactic does both alone.
+`set_word_pos(0)`, and that a clone gives the same number, which the default tactic does alone. Its `fill_then_draw`
+is proved by citing `advance-advance`.
 
 ## Check your work
 
